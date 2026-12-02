@@ -416,9 +416,9 @@ grant execute on function
 to anon;
 
 -- ---------------------------------------------------------------------
--- TÀI KHOẢN QUẢN LÝ ĐẦU TIÊN — đổi 'QL001' và tên thành của bạn.
--- Sau khi chạy, vào web bấm "Đăng ký lần đầu" với mã này để đặt mật khẩu.
+-- TÀI KHOẢN QUẢN LÝ: đăng nhập bằng mã QUANLY (chỉ xem và duyệt, không nộp bài).
+-- Lần đầu vào web bấm "Đăng ký bằng mã nhân viên", nhập QUANLY để đặt mật khẩu.
 -- ---------------------------------------------------------------------
 insert into employees(ma_nv, ma_nv_display, name, is_admin)
-values (lower('QL001'), 'QL001', 'Quản lý truyền thông', true)
-on conflict (ma_nv) do update set is_admin = true;
+values ('quanly', 'QUANLY', 'Nguyễn Việt Khánh', true)
+on conflict (ma_nv) do update set is_admin = true, name = excluded.name;

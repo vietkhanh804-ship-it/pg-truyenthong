@@ -9,7 +9,7 @@ Web cho đội PG kênh IND và KA: PG đăng nhập bằng **mã nhân viên**,
 
 ### 1. Tạo cơ sở dữ liệu Supabase
 1. Vào https://supabase.com, đăng nhập bằng GitHub, bấm **New project**. Region nên chọn **Southeast Asia (Singapore)**.
-2. Mở file `supabase/schema.sql`. Ở **cuối file**, đổi `QL001` và `Quản lý truyền thông` thành **mã nhân viên và tên của bạn**. Đây là tài khoản quản lý.
+2. Tài khoản quản lý mặc định có mã đăng nhập **QUANLY** (Nguyễn Việt Khánh), được tạo ở cuối file `supabase/schema.sql`.
 3. Trong Supabase, mở **SQL Editor**, bấm **New query**, dán toàn bộ nội dung file vào rồi bấm **Run**.
 4. Vào **Project Settings → API** (hoặc **Data API**), copy **Project URL** và **anon public key**.
 5. Mở `js/config.js`, dán 2 giá trị đó vào.
@@ -22,7 +22,7 @@ Web cho đội PG kênh IND và KA: PG đăng nhập bằng **mã nhân viên**,
 3. Sau 1–2 phút, web chạy ở địa chỉ `https://<tên-github>.github.io/<tên-repo>/`.
 
 ### 3. Tạo tài khoản quản lý
-1. Mở web, bấm **Đăng ký bằng mã nhân viên**, nhập mã quản lý (đã đặt ở bước 1.2) và đặt mật khẩu.
+1. Mở web, bấm **Đăng ký bằng mã nhân viên**, nhập mã **QUANLY** và đặt mật khẩu.
 2. Vào tab **Cài đặt**, đặt **ngày bắt đầu** và **hashtag độc quyền**.
 3. Copy link web gửi vào nhóm Zalo. Lần đầu, mỗi PG bấm **Đăng ký bằng mã nhân viên** và tự đặt mật khẩu.
 
