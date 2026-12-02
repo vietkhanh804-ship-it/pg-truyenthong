@@ -190,7 +190,6 @@ VIEWS.home = {
           <label class="f">Ngày lộ trình<select id="sDay">${S.map(s => `<option value="${s.d}"${s.d === cd ? " selected" : ""}>Ngày ${s.d}: ${esc(s.t)}</option>`).join("")}</select></label>
           <label class="f">Nền tảng<select id="sPlat"><option value="tiktok">TikTok</option><option value="facebook">Facebook</option><option value="live">Livestream</option></select></label>
           <label class="f">Ngày đăng<input type="date" id="sDate" value="${todayISO()}" required></label>
-          <label class="f">Lượt xem<input type="number" id="sViews" min="0" step="1" inputmode="numeric" placeholder="0"></label>
           <label class="f">Đơn chốt được<input type="number" id="sOrders" min="0" step="1" inputmode="numeric" placeholder="0"></label>
           <label class="f full">Ghi chú<input id="sNote" maxlength="500" placeholder="VD: khách inbox hỏi giá"></label>
           <div class="full row"><button class="btn primary" type="submit" id="sBtn">Nộp bài</button><span class="msg" id="sMsg"></span></div>
@@ -205,7 +204,7 @@ VIEWS.home = {
     $("subForm").onsubmit = async e => {
       e.preventDefault(); $("sBtn").disabled = true; $("sMsg").className = "msg"; $("sMsg").textContent = "Đang gửi…";
       try {
-        await rpc("pg_submit", { p_token: token, p_day: +$("sDay").value, p_platform: $("sPlat").value, p_link: $("sLink").value.trim(), p_date: $("sDate").value, p_views: +$("sViews").value || 0, p_orders: +$("sOrders").value || 0, p_note: $("sNote").value.trim() });
+        await rpc("pg_submit", { p_token: token, p_day: +$("sDay").value, p_platform: $("sPlat").value, p_link: $("sLink").value.trim(), p_date: $("sDate").value, p_views: 0, p_orders: +$("sOrders").value || 0, p_note: $("sNote").value.trim() });
         await reload("Đã nộp bài ngày " + $("sDay").value);
       } catch (err) { $("sMsg").className = "msg err"; $("sMsg").textContent = errText(err); $("sBtn").disabled = false; }
     };
@@ -214,17 +213,18 @@ VIEWS.home = {
 VIEWS.mine = {
   html() {
     if (!myPosts.length) return `<section class="view"><h2>Bài của tôi</h2><div class="panel empty">Bạn chưa nộp bài nào. Vào tab “Hôm nay” để nộp bài đầu tiên.</div></section>`;
-    return `<section class="view"><div><h2>Bài của tôi</h2><p class="muted small" style="margin:2px 0 0">Cập nhật lượt xem mỗi chủ nhật. Bài đã duyệt không xoá được.</p></div><div class="card-list">
+    return `<section class="view"><div><h2>Bài của tôi</h2><p class="muted small" style="margin:2px 0 0">Lượt xem do quản lý cập nhật. Bài đã duyệt không xoá được.</p></div><div class="card-list">
     ${myPosts.map(p => { const u = safeUrl(p.link); return `<div class="post"><div class="spread"><b>Ngày ${p.day} · ${esc(PLAT[p.platform])}</b><span class="pill ${p.status}">${STATUS[p.status]}</span></div>
       ${u ? `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(p.link)}</a>` : esc(p.link)}
       <div class="meta"><span>Đăng ${esc(dmy(p.post_date))}</span>${p.note ? `<span>${esc(p.note)}</span>` : ""}${p.review_note ? `<span style="color:var(--bad)">Quản lý: ${esc(p.review_note)}</span>` : ""}</div>
-      <div class="row"><label class="f" style="width:110px">Lượt xem<input type="number" min="0" value="${+p.views || 0}" data-v="${p.id}" inputmode="numeric"></label><label class="f" style="width:90px">Đơn<input type="number" min="0" value="${+p.orders || 0}" data-o="${p.id}" inputmode="numeric"></label>
-      <button class="btn sm" data-save="${p.id}" style="align-self:end">Lưu số liệu</button>${p.status !== "approved" ? `<button class="btn sm danger" data-del="${p.id}" style="align-self:end">Xoá</button>` : ""}</div></div>`; }).join("")}</div></section>`;
+      <div class="meta"><span>Lượt xem: <b>${p.views_checked_at ? fmt(p.views) : "chưa cập nhật"}</b>${p.views_checked_at ? ` (cập nhật ${esc(dmy(p.views_checked_at.slice(0, 10)))})` : ""}</span></div>
+      <div class="row"><label class="f" style="width:90px">Đơn<input type="number" min="0" value="${+p.orders || 0}" data-o="${p.id}" inputmode="numeric"></label>
+      <button class="btn sm" data-save="${p.id}" style="align-self:end">Lưu số đơn</button>${p.status !== "approved" ? `<button class="btn sm danger" data-del="${p.id}" style="align-self:end">Xoá</button>` : ""}</div></div>`; }).join("")}</div></section>`;
   },
   bind() {
     document.querySelectorAll("[data-save]").forEach(b => b.onclick = async () => {
       const id = b.dataset.save; b.disabled = true;
-      try { await rpc("pg_update_post", { p_token: token, p_id: +id, p_views: +document.querySelector(`[data-v="${id}"]`).value || 0, p_orders: +document.querySelector(`[data-o="${id}"]`).value || 0 }); await reload("Đã lưu số liệu"); }
+      try { await rpc("pg_update_post", { p_token: token, p_id: +id, p_views: 0, p_orders: +document.querySelector(`[data-o="${id}"]`).value || 0 }); await reload("Đã lưu số đơn"); }
       catch (e) { toast(errText(e)); b.disabled = false; }
     });
     bindTwoStep("[data-del]", async b => { await rpc("pg_delete_post", { p_token: token, p_id: +b.dataset.del }); await reload("Đã xoá bài"); });
@@ -330,7 +330,7 @@ VIEWS.review = {
       <div class="tablebox"><table><thead><tr><th>Ngày đăng</th><th>PG</th><th>Ngày LT</th><th>Nền tảng</th><th>Link</th><th class="num">Xem</th><th class="num">Đơn</th><th>Ghi chú PG</th><th>Có hashtag</th><th>Nhận xét</th><th>Trạng thái</th><th></th></tr></thead><tbody>
       ${list.length ? list.slice(0, 400).map(p => { const u = safeUrl(p.link), e = E[p.ma_nv]; return `<tr>
         <td class="num" style="white-space:nowrap">${esc(dmy(p.post_date))}</td><td class="name">${esc(e?.name || p.ma_nv)}<div class="muted small" style="font-weight:400">${esc(e?.shop || "")}</div></td><td class="num">${p.day}</td><td>${esc(PLAT[p.platform])}</td>
-        <td>${u ? `<div class="links"><a href="${esc(u)}" target="_blank" rel="noopener">Mở bài</a></div>` : ""}</td><td class="num">${fmt(p.views)}</td><td class="num">${fmt(p.orders)}</td><td class="small" style="max-width:180px">${esc(p.note)}</td>
+        <td>${u ? `<div class="links"><a href="${esc(u)}" target="_blank" rel="noopener">Mở bài</a></div>` : ""}</td><td class="num" style="white-space:nowrap"><input type="number" min="0" value="${+p.views || 0}" data-vw="${p.id}" style="width:84px;font-size:13px;padding:5px 6px" aria-label="Lượt xem"><div class="muted small">${p.views_checked_at ? "cập nhật " + esc(dmy(p.views_checked_at.slice(0, 10))) : "chưa cập nhật"}</div></td><td class="num">${fmt(p.orders)}</td><td class="small" style="max-width:180px">${esc(p.note)}</td>
         <td><input type="checkbox" data-hh="${p.id}"${p.has_hashtag ? " checked" : ""} style="width:18px;height:18px" aria-label="Có hashtag"></td>
         <td><input data-rn="${p.id}" value="${esc(p.review_note)}" placeholder="Lý do nếu không đạt" style="min-width:160px;font-size:13px;padding:5px 8px"></td>
         <td><span class="pill ${p.status}">${STATUS[p.status]}</span></td>
@@ -344,6 +344,10 @@ VIEWS.review = {
       const id = b.dataset.rv; b.disabled = true;
       try { await rpc("adm_review", { p_token: token, p_id: +id, p_status: b.dataset.st, p_has_hashtag: document.querySelector(`[data-hh="${id}"]`).checked, p_note: document.querySelector(`[data-rn="${id}"]`).value.trim() }); await reload(b.dataset.st === "approved" ? "Đã duyệt" : "Đã đánh dấu không đạt"); }
       catch (e) { toast(errText(e)); b.disabled = false; }
+    });
+    document.querySelectorAll("[data-vw]").forEach(inp => inp.onchange = async () => {
+      try { await rpc("adm_set_views", { p_token: token, p_id: +inp.dataset.vw, p_views: Math.max(0, +inp.value || 0) }); await reload("Đã lưu lượt xem"); }
+      catch (e) { toast(errText(e)); }
     });
     bindTwoStep("[data-adel]", async b => { await rpc("adm_delete_post", { p_token: token, p_id: +b.dataset.adel }); await reload("Đã xoá bài"); });
     $("csvBtn").onclick = () => {

@@ -53,6 +53,8 @@ create table if not exists posts (
   created_at   timestamptz not null default now()
 );
 create index if not exists posts_ma_nv_idx on posts(ma_nv);
+-- Lượt xem do quản lý cập nhật (PG không tự điền); views_checked_at = lần cập nhật gần nhất.
+alter table posts add column if not exists views_checked_at timestamptz;
 
 create table if not exists settings (
   id          int primary key default 1 check (id = 1),
@@ -278,8 +280,8 @@ begin
   return json_build_object('me', _emp_json(e),
     'settings', json_build_object('start_date', s.start_date, 'hashtag', s.hashtag),
     'posts', coalesce((select json_agg(p order by p.post_date desc, p.id desc)
-                         from (select id, day, platform, link, post_date, views, orders, note, has_hashtag, status, review_note
-                                 from posts where ma_nv = e.ma_nv) p), '[]'::json));
+                         from (select id, day, platform, link, post_date, views, views_checked_at, orders, note, has_hashtag,
+                                      status, review_note from posts where ma_nv = e.ma_nv) p), '[]'::json));
 end $$;
 
 create or replace function pg_submit(p_token uuid, p_day int, p_platform text, p_link text, p_date date,
@@ -291,7 +293,7 @@ begin
   if p_link !~* '^https?://[^ ]+\.[^ ]+' then raise exception 'BAD_LINK'; end if;
   insert into posts(ma_nv, day, platform, link, link_key, post_date, views, orders, note)
   values (e.ma_nv, p_day, p_platform, trim(p_link), _link_key(p_link), coalesce(p_date, current_date),
-          greatest(coalesce(p_views, 0), 0), greatest(coalesce(p_orders, 0), 0), left(coalesce(p_note, ''), 500));
+          0, greatest(coalesce(p_orders, 0), 0), left(coalesce(p_note, ''), 500));
 exception when unique_violation then raise exception 'DUPLICATE_LINK';
 end $$;
 
@@ -300,8 +302,8 @@ language plpgsql security definer set search_path = public, extensions as $$
 declare e employees;
 begin
   e := _who(p_token);
-  update posts set views = greatest(coalesce(p_views, 0), 0), orders = greatest(coalesce(p_orders, 0), 0)
-   where id = p_id and ma_nv = e.ma_nv;
+  -- PG chỉ cập nhật số đơn; lượt xem do quản lý cập nhật.
+  update posts set orders = greatest(coalesce(p_orders, 0), 0) where id = p_id and ma_nv = e.ma_nv;
 end $$;
 
 create or replace function pg_delete_post(p_token uuid, p_id bigint) returns void
@@ -326,8 +328,8 @@ begin
                                   'last_sync', s.last_sync, 'last_sync_result', s.last_sync_result),
     'employees', coalesce((select json_agg(_emp_json(e) order by e.is_admin, e.type, e.name) from employees e), '[]'::json),
     'posts', coalesce((select json_agg(p order by p.post_date desc, p.id desc)
-                         from (select id, ma_nv, day, platform, link, post_date, views, orders, note, has_hashtag,
-                                      status, review_note, created_at from posts) p), '[]'::json));
+                         from (select id, ma_nv, day, platform, link, post_date, views, views_checked_at, orders, note,
+                                      has_hashtag, status, review_note, created_at from posts) p), '[]'::json));
 end $$;
 
 create or replace function adm_review(p_token uuid, p_id bigint, p_status text, p_has_hashtag boolean, p_note text) returns void
@@ -336,6 +338,13 @@ begin
   perform _admin(p_token);
   update posts set status = p_status, has_hashtag = p_has_hashtag, review_note = left(coalesce(p_note, ''), 300)
    where id = p_id;
+end $$;
+
+create or replace function adm_set_views(p_token uuid, p_id bigint, p_views int) returns void
+language plpgsql security definer set search_path = public, extensions as $$
+begin
+  perform _admin(p_token);
+  update posts set views = greatest(coalesce(p_views, 0), 0), views_checked_at = now() where id = p_id;
 end $$;
 
 create or replace function adm_delete_post(p_token uuid, p_id bigint) returns void
@@ -410,7 +419,7 @@ grant execute on function
   pg_register(text, text), pg_login(text, text), pg_logout(uuid), pg_change_password(uuid, text, text),
   pg_me(uuid), pg_submit(uuid, int, text, text, date, int, int, text), pg_update_post(uuid, bigint, int, int),
   pg_delete_post(uuid, bigint), adm_data(uuid), adm_review(uuid, bigint, text, boolean, text),
-  adm_delete_post(uuid, bigint), adm_settings(uuid, date, text, text), adm_sync(uuid, boolean),
+  adm_delete_post(uuid, bigint), adm_set_views(uuid, bigint, int), adm_settings(uuid, date, text, text), adm_sync(uuid, boolean),
   adm_upsert_employees(uuid, json),
   adm_reset_password(uuid, text), adm_set_active(uuid, text, boolean)
 to anon;
