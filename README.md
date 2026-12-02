@@ -21,13 +21,18 @@ Web cho đội PG kênh IND và KA: PG đăng nhập bằng **mã nhân viên**,
 2. Trong repo, vào **Settings → Pages**, phần **Source** chọn **Deploy from a branch**, chọn nhánh `main`, thư mục `/ (root)`, rồi bấm **Save**.
 3. Sau 1–2 phút, web chạy ở địa chỉ `https://<tên-github>.github.io/<tên-repo>/`.
 
-### 3. Tạo tài khoản quản lý và nhập danh sách PG
+### 3. Tạo tài khoản quản lý
 1. Mở web, bấm **Đăng ký bằng mã nhân viên**, nhập mã quản lý (đã đặt ở bước 1.2) và đặt mật khẩu.
-2. Vào tab **Đội ngũ**. Trong Excel, copy **dòng tiêu đề và các dòng PG**, dán vào khung **Nhập danh sách**, bấm **Xem trước** rồi **Lưu danh sách**.
-   - Bắt buộc có cột **Mã NV** và **PG** (hoặc Họ tên). Các cột Tên Shop, Tên Kênh, Kênh KA/IND, Link TikTok, Link Fanpage, Ghi chú được nhận theo tên tiêu đề.
-   - Định dạng cột Mã NV là **Text** để giữ số 0 ở đầu.
-3. Vào tab **Cài đặt**, đặt **ngày bắt đầu** và **hashtag độc quyền**.
-4. Copy link web gửi vào nhóm Zalo. Lần đầu, mỗi PG bấm **Đăng ký bằng mã nhân viên** và tự đặt mật khẩu.
+2. Vào tab **Cài đặt**, đặt **ngày bắt đầu** và **hashtag độc quyền**.
+3. Copy link web gửi vào nhóm Zalo. Lần đầu, mỗi PG bấm **Đăng ký bằng mã nhân viên** và tự đặt mật khẩu.
+
+## Danh sách PG lấy từ Google Sheet
+- Danh sách PG được đọc từ Google Sheet đã đặt trong tab **Cài đặt** (mặc định là Sheet "Truyền Thông PG Kênh IND - KA").
+- Sheet phải chia sẻ **Bất kỳ ai có đường liên kết đều xem được**.
+- Dòng đầu tiên là tiêu đề, cần có cột **MÃ NHÂN VIÊN** và **PG**. Các cột Tên Shop, Tên Kênh, Kênh KA/IND, Link TikTok, Link Fanpage được nhận theo tên. Ghi chú để ở cột ngay sau Link Fanpage.
+- Một ô mã có dạng `25013098 / 26015745` với tên `Minh Thư - Cẩm Tiên` sẽ được tách thành 2 tài khoản.
+- Web tự đồng bộ mỗi khi quản lý mở trang, và mỗi khi có PG đăng ký bằng mã chưa có trong hệ thống. Muốn cập nhật ngay thì bấm **Đội ngũ → Đồng bộ ngay**.
+- Xoá một PG khỏi Sheet thì PG đó không đăng nhập được nữa. Bài đã nộp vẫn được giữ.
 
 ## Sử dụng hằng ngày
 
@@ -39,7 +44,7 @@ Web cho đội PG kênh IND và KA: PG đăng nhập bằng **mã nhân viên**,
 **Quản lý**
 - **Tổng quan:** xem số liệu, sao chép tin nhắc cho PG chưa nộp và bảng xếp hạng để gửi Zalo.
 - **Duyệt bài:** mở link, tick **Có hashtag**, bấm **Duyệt** hoặc **Không đạt** (kèm lý do). Có nút **Tải CSV**.
-- **Đội ngũ:** xem tiến độ 30 ngày của từng PG, **Đặt lại MK** khi PG quên mật khẩu (PG sẽ đăng ký lại), **Khoá** PG đã nghỉ.
+- **Đội ngũ:** xem tiến độ 30 ngày của từng PG, đồng bộ từ Google Sheet, **Đặt lại MK** khi PG quên mật khẩu (PG sẽ đăng ký lại), **Khoá** PG đã nghỉ.
 - Tiến độ và bảng xếp hạng chỉ tính **bài đã duyệt**.
 
 ## Sửa kịch bản

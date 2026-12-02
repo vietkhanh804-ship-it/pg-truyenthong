@@ -28,6 +28,12 @@ const ERR = {
 };
 const errText = e => ERR[e?.message] || e?.message || "Có lỗi xảy ra.";
 
+const SYNC_ERR = {
+  SHEET_UNREACHABLE: "Không đọc được Google Sheet. Kiểm tra Sheet đang chia sẻ “Bất kỳ ai có đường liên kết”.",
+  SHEET_BAD_HEADER: "Google Sheet thiếu cột “MÃ NHÂN VIÊN” hoặc “PG” ở dòng đầu.",
+  SHEET_EMPTY: "Google Sheet không có dòng PG nào có mã nhân viên.",
+  NO_SHEET: "Chưa đặt link Google Sheet ở tab Cài đặt."
+};
 let token = null, me = null, settings = {}, myPosts = [], adm = null, tab = null;
 const ui = { rankKey: "days", teamFilter: "all", teamQ: "", reviewStatus: "pending", reviewPg: "" };
 
@@ -129,7 +135,10 @@ $("logoutBtn").onclick = async () => { try { await rpc("pg_logout", { p_token: t
 async function refresh() {
   const r = await rpc("pg_me", { p_token: token });
   me = r.me; settings = r.settings || {}; myPosts = r.posts || [];
-  if (me.is_admin) { const a = await rpc("adm_data", { p_token: token }); adm = a; settings = a.settings || settings; }
+  if (me.is_admin) {
+    try { const r = await rpc("adm_sync", { p_token: token, p_force: false }); if (r?.error) toast(SYNC_ERR[r.error] || r.error); } catch (e) { if (e.message === "SESSION_EXPIRED") throw e; }
+    const a = await rpc("adm_data", { p_token: token }); adm = a; settings = a.settings || settings;
+  }
 }
 async function enter() {
   await refresh();
@@ -250,6 +259,7 @@ function bindTwoStep(sel, action) {
 
 /* ===== QUẢN LÝ ===== */
 const pgList = () => adm.employees.filter(e => !e.is_admin);
+const livePgs = () => pgList().filter(e => e.active && e.in_sheet);
 function adminStats() {
   const by = {}; pgList().forEach(e => by[e.key] = { ap: new Set(), pe: new Set(), views: 0, orders: 0, count: 0, last: null });
   adm.posts.forEach(p => { const s = by[p.ma_nv]; if (!s) return; if (p.status === "rejected") return; s.count++; s.views += +p.views || 0; s.orders += +p.orders || 0; (p.status === "approved" ? s.ap : s.pe).add(p.day); if (!s.last || p.post_date > s.last) s.last = p.post_date; });
@@ -259,7 +269,7 @@ const empName = () => Object.fromEntries(adm.employees.map(e => [e.key, e]));
 
 VIEWS.overview = {
   html() {
-    const st = adminStats(), pgs = pgList().filter(e => e.active), t = todayISO(), wk = addDays(t, -6);
+    const st = adminStats(), pgs = livePgs(), t = todayISO(), wk = addDays(t, -6);
     const ind = pgs.filter(p => p.type === "IND").length, ka = pgs.length - ind, reg = pgs.filter(p => p.registered).length;
     const valid = adm.posts.filter(p => p.status !== "rejected");
     const todayPg = new Set(valid.filter(p => p.post_date === t).map(p => p.ma_nv));
@@ -356,16 +366,14 @@ VIEWS.team = {
       <div class="tablebox"><table><thead><tr><th>Mã NV</th><th>PG</th><th>Shop / Kênh</th><th>Loại</th><th>Tài khoản</th><th>MXH</th><th>Tiến độ 30 ngày</th><th class="num">Duyệt</th><th class="num">Lượt xem</th><th>Ghi chú</th><th></th></tr></thead><tbody>
       ${list.length ? list.map(p => { const s = st[p.key]; let strip = ""; for (let d = 1; d <= 30; d++) strip += `<i class="${s.ap.has(d) ? "done" : s.pe.has(d) ? "pend" : cd != null && d < cd ? "miss" : ""}${cd === d ? " today" : ""}" title="Ngày ${d}"></i>`; const tt = safeUrl(p.tiktok), fb = safeUrl(p.facebook);
         return `<tr><td class="num" style="font-family:var(--f-mono);font-size:12px">${esc(p.ma_nv)}</td><td class="name">${esc(p.name)}</td><td><div>${esc(p.shop)}</div><div class="muted small">${esc(p.channel)}</div></td><td><span class="pill ${p.type === "KA" ? "ka" : "ind"}">${esc(p.type)}</span></td>
-        <td>${!p.active ? `<span class="pill off">Đã khoá</span>` : p.registered ? `<span class="pill ok">Đã đăng ký</span>` : `<span class="pill warn">Chưa đăng ký</span>`}</td>
+        <td>${!p.in_sheet ? `<span class="pill off">Không còn trong Sheet</span>` : !p.active ? `<span class="pill off">Đã khoá</span>` : p.registered ? `<span class="pill ok">Đã đăng ký</span>` : `<span class="pill warn">Chưa đăng ký</span>`}</td>
         <td><div class="links">${tt ? `<a href="${esc(tt)}" target="_blank" rel="noopener">TikTok</a>` : ""}${fb ? `<a href="${esc(fb)}" target="_blank" rel="noopener">Fanpage</a>` : ""}</div></td>
         <td><div class="strip">${strip}</div></td><td class="num">${s.ap.size}</td><td class="num">${fmt(s.views)}</td><td class="small" style="max-width:180px">${esc(p.note)}</td>
-        <td style="white-space:nowrap">${p.registered ? `<button class="btn sm" data-reset="${esc(p.key)}">Đặt lại MK</button> ` : ""}<button class="btn sm${p.active ? " danger" : ""}" data-act="${esc(p.key)}" data-on="${p.active ? "0" : "1"}">${p.active ? "Khoá" : "Mở khoá"}</button></td></tr>`; }).join("") : `<tr><td colspan="11" class="empty">${pgList().length ? "Không tìm thấy PG phù hợp." : "Chưa có PG nào. Dán danh sách từ Excel ở khung bên dưới."}</td></tr>`}
+        <td style="white-space:nowrap">${p.registered ? `<button class="btn sm" data-reset="${esc(p.key)}">Đặt lại MK</button> ` : ""}<button class="btn sm${p.active ? " danger" : ""}" data-act="${esc(p.key)}" data-on="${p.active ? "0" : "1"}">${p.active ? "Khoá" : "Mở khoá"}</button></td></tr>`; }).join("") : `<tr><td colspan="11" class="empty">${pgList().length ? "Không tìm thấy PG phù hợp." : "Chưa có PG nào. Bấm “Đồng bộ ngay” ở khung bên dưới để lấy danh sách từ Google Sheet."}</td></tr>`}
       </tbody></table></div>
-      <div class="panel"><h3>Nhập / cập nhật danh sách từ Excel</h3>
-        <p class="muted small" style="margin:4px 0 10px">Trong Excel, bôi đen cả dòng tiêu đề và các dòng PG rồi copy (Ctrl/Cmd + C), dán vào đây. Cần có cột <b>Mã NV</b> và <b>PG / Họ tên</b>; các cột Tên Shop, Tên Kênh, Kênh KA/IND, Link TikTok, Link Fanpage, Ghi chú được nhận theo tên tiêu đề. PG đã có (cùng mã) sẽ được cập nhật, mật khẩu giữ nguyên. Cột Mã NV nên định dạng Text để giữ số 0 ở đầu.</p>
-        <textarea id="imp" placeholder="Mã NV&#9;PG&#9;Tên Shop&#9;Tên Kênh&#9;Kênh KA/ IND&#9;Link Titok&#9;Link Fanpage"></textarea>
-        <div class="row" style="margin-top:10px"><button class="btn" id="impCheck">Xem trước</button><button class="btn primary" id="impSave" disabled>Lưu danh sách</button><span class="msg" id="impMsg"></span></div>
-        <div id="impPrev" style="margin-top:10px"></div></div>
+      <div class="panel"><div class="spread"><h3>Danh sách lấy từ Google Sheet</h3><button class="btn primary" id="syncBtn">Đồng bộ ngay</button></div>
+        <p class="muted small" style="margin:6px 0 0">Thêm, sửa, xoá PG trực tiếp trên Google Sheet. Web tự cập nhật mỗi khi quản lý mở trang, và khi PG mới đăng ký. Người bị xoá khỏi Sheet sẽ không đăng nhập được.</p>
+        <div class="row small" style="margin-top:10px;gap:16px">${sheetLink()}<span class="muted">Lần đồng bộ gần nhất: <b>${esc(syncText())}</b></span></div><p class="msg" id="syncMsg"></p></div>
     </section>`;
   },
   bind() {
@@ -373,51 +381,23 @@ VIEWS.team = {
     document.querySelectorAll("#tSeg button").forEach(b => b.onclick = () => { ui.teamFilter = b.dataset.k; render(); });
     bindTwoStep("[data-reset]", async b => { await rpc("adm_reset_password", { p_token: token, p_ma: b.dataset.reset }); await reload("Đã đặt lại. PG vào web bấm “Đăng ký” để tạo mật khẩu mới."); });
     document.querySelectorAll("[data-act]").forEach(b => b.onclick = async () => { b.disabled = true; try { await rpc("adm_set_active", { p_token: token, p_ma: b.dataset.act, p_active: b.dataset.on === "1" }); await reload(b.dataset.on === "1" ? "Đã mở khoá" : "Đã khoá tài khoản"); } catch (e) { toast(errText(e)); b.disabled = false; } });
-    let parsed = [];
-    $("imp").oninput = () => { $("impSave").disabled = true; parsed = []; $("impPrev").innerHTML = ""; $("impMsg").textContent = ""; };
-    $("impCheck").onclick = () => {
-      const r = parseExcelPaste($("imp").value); parsed = r.rows;
-      $("impMsg").className = "msg " + (r.error ? "err" : "ok"); $("impMsg").textContent = r.error || `Đọc được ${parsed.length} PG.`;
-      $("impSave").disabled = !parsed.length;
-      const keys = new Set(adm.employees.map(e => e.key));
-      $("impPrev").innerHTML = parsed.length ? `<div class="tablebox"><table><thead><tr><th>Mã NV</th><th>PG</th><th>Shop</th><th>Kênh</th><th>Loại</th><th>TikTok</th><th></th></tr></thead><tbody>${parsed.map(p => `<tr><td style="font-family:var(--f-mono)">${esc(p.ma_nv)}</td><td>${esc(p.name)}</td><td>${esc(p.shop)}</td><td>${esc(p.channel)}</td><td>${esc(p.type)}</td><td class="small ellip" style="max-width:200px">${esc(p.tiktok)}</td><td>${keys.has(p.ma_nv.toLowerCase()) ? `<span class="pill off">Cập nhật</span>` : `<span class="pill ok">Mới</span>`}</td></tr>`).join("")}</tbody></table></div>` : "";
-    };
-    $("impSave").onclick = async () => {
-      $("impSave").disabled = true;
-      try { const n = await rpc("adm_upsert_employees", { p_token: token, p_rows: parsed }); await reload(`Đã lưu ${n} PG`); }
-      catch (e) { $("impMsg").className = "msg err"; $("impMsg").textContent = errText(e); $("impSave").disabled = false; }
+    $("syncBtn").onclick = async () => {
+      $("syncBtn").disabled = true; $("syncMsg").className = "msg"; $("syncMsg").textContent = "Đang đọc Google Sheet…";
+      try { const r = await rpc("adm_sync", { p_token: token, p_force: true });
+        if (r.error) { $("syncMsg").className = "msg err"; $("syncMsg").textContent = SYNC_ERR[r.error] || r.error; $("syncBtn").disabled = false; }
+        else await reload(`Đã đồng bộ ${r.count} PG từ Google Sheet`);
+      } catch (e) { $("syncMsg").className = "msg err"; $("syncMsg").textContent = errText(e); $("syncBtn").disabled = false; }
     };
   }
 };
 
-function parseExcelPaste(text) {
-  const lines = text.replace(/\r/g, "").split("\n").filter(l => l.trim());
-  if (!lines.length) return { rows: [], error: "Chưa có dữ liệu." };
-  const cells = lines.map(l => l.split("\t").map(c => c.trim()));
-  const norm = s => s.toLowerCase().normalize("NFC");
-  const head = cells[0].map(norm);
-  const map = {};
-  head.forEach((h, i) => {
-    if (/\bka\b/.test(h) && /\bind\b/.test(h) || h === "loại") map.type ??= i;
-    else if (/tiktok|titok/.test(h)) map.tiktok ??= i;
-    else if (/fanpage|facebook/.test(h)) map.facebook ??= i;
-    else if (/^mã|mã nv|mã nhân viên/.test(h)) map.ma_nv ??= i;
-    else if (/shop/.test(h)) map.shop ??= i;
-    else if (/kênh/.test(h)) map.channel ??= i;
-    else if (/^pg$|họ tên|họ và tên|tên pg/.test(h)) map.name ??= i;
-    else if (/ghi chú/.test(h)) map.note ??= i;
-  });
-  if (map.ma_nv == null || map.name == null) return { rows: [], error: "Không thấy cột “Mã NV” và “PG / Họ tên” ở dòng tiêu đề. Hãy copy kèm dòng tiêu đề." };
-  const rows = [];
-  cells.slice(1).forEach(c => {
-    const g = k => map[k] == null ? "" : (c[map[k]] || "");
-    const ma = g("ma_nv"), name = g("name");
-    if (!ma || !name || /^ví dụ/i.test(c[0] || "")) return;
-    rows.push({ ma_nv: ma, name, shop: g("shop"), channel: g("channel"), type: /ka/i.test(g("type")) ? "KA" : "IND", tiktok: g("tiktok"), facebook: g("facebook"), note: g("note") });
-  });
-  const seen = new Set(), dup = rows.find(r => { const k = r.ma_nv.toLowerCase(); if (seen.has(k)) return true; seen.add(k); return false; });
-  if (dup) return { rows: [], error: `Mã NV “${dup.ma_nv}” bị trùng trong danh sách.` };
-  return { rows, error: rows.length ? "" : "Không có dòng PG nào có đủ Mã NV và tên." };
+function sheetUrl() { return settings.sheet_id ? `https://docs.google.com/spreadsheets/d/${settings.sheet_id}/edit` : ""; }
+function sheetLink() { const u = sheetUrl(); return u ? `<span class="links"><a href="${esc(u)}" target="_blank" rel="noopener">Mở Google Sheet</a></span>` : `<span class="pill warn">Chưa đặt link Sheet</span>`; }
+function syncText() {
+  if (!settings.last_sync) return "chưa đồng bộ";
+  const d = new Date(settings.last_sync), r = settings.last_sync_result || "";
+  const when = d.toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" });
+  return r.startsWith("OK:") ? `${when} · ${r.slice(3)} PG` : `${when} · lỗi: ${SYNC_ERR[r] || r}`;
 }
 
 VIEWS.settings = {
@@ -425,6 +405,7 @@ VIEWS.settings = {
     return `<section class="view"><h2>Cài đặt chương trình</h2>
       <div class="panel"><form id="setForm" class="form">
         <label class="f">Ngày bắt đầu lộ trình<input type="date" id="stDate" value="${esc(settings.start_date || "")}"><span class="hint">Ngày 1 của kịch bản. Hôm nay đang là: ${esc(dayChipText())}</span></label>
+        <label class="f full">Link Google Sheet danh sách PG<input id="stSheet" value="${esc(sheetUrl())}" placeholder="https://docs.google.com/spreadsheets/d/…"><span class="hint">Sheet phải chia sẻ “Bất kỳ ai có đường liên kết đều xem được”. Dòng đầu cần có cột MÃ NHÂN VIÊN và PG.</span></label>
         <label class="f">Hashtag độc quyền<input id="stTag" value="${esc(settings.hashtag || "")}" placeholder="#TenHashtag"><span class="hint">Mỗi bài sẽ kèm hashtag này và mã ngày, ví dụ ${esc((brandTag() || "#TenHashtag") + " #N05")}</span></label>
         <div class="full row"><button class="btn primary" type="submit">Lưu cài đặt</button><span class="msg" id="stMsg"></span></div></form></div>
       <div class="panel"><h3>Link gửi PG</h3><p class="muted small" style="margin:4px 0 10px">PG mở link này trên điện thoại, bấm “Đăng ký bằng mã nhân viên” ở lần đầu.</p>
@@ -433,7 +414,7 @@ VIEWS.settings = {
   bind() {
     $("setForm").onsubmit = async e => { e.preventDefault();
       let tag = $("stTag").value.trim().replace(/\s+/g, ""); if (tag && !tag.startsWith("#")) tag = "#" + tag;
-      try { await rpc("adm_settings", { p_token: token, p_start: $("stDate").value || null, p_hashtag: tag }); await reload("Đã lưu cài đặt"); }
+      try { await rpc("adm_settings", { p_token: token, p_start: $("stDate").value || null, p_hashtag: tag, p_sheet_id: $("stSheet").value.trim() }); await reload("Đã lưu cài đặt"); }
       catch (err) { $("stMsg").className = "msg err"; $("stMsg").textContent = errText(err); } };
     $("copyUrl").onclick = () => copyText($("siteUrl").value, "Đã sao chép link");
   }
