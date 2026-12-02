@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Truyền Thông PG IND·KA</title>
+<meta name="theme-color" content="#0f7a4d">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Lexend:wght@500;600;700&family=JetBrains+Mono:wght@500&display=swap">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<!-- ĐĂNG NHẬP / ĐĂNG KÝ -->
+<div class="auth wrap" id="authView" hidden>
+  <div class="auth-card">
+    <div class="brand"><div class="mark">PG</div><div><h1>Truyền Thông PG IND·KA</h1><small>Lộ trình 30 ngày xây kênh &amp; bán hàng</small></div></div>
+    <div id="setupNotice" class="notice" hidden>Web chưa được kết nối cơ sở dữ liệu. Quản lý cần điền <b>js/config.js</b> theo hướng dẫn trong README.</div>
+
+    <form id="loginForm">
+      <div><h2>Đăng nhập</h2><p class="muted small" style="margin:4px 0 0">Nhập mã nhân viên và mật khẩu để tiếp tục.</p></div>
+      <label class="f">Mã nhân viên<input id="lMa" autocomplete="username" autocapitalize="characters" required><span class="hint">Giữ nguyên các số 0 ở đầu nếu có. Không phân biệt hoa/thường.</span></label>
+      <label class="f">Mật khẩu<input id="lPw" type="password" autocomplete="current-password" required></label>
+      <button class="btn primary" type="submit" id="lBtn">Đăng nhập</button>
+      <p class="msg err" id="lMsg"></p>
+      <p class="auth-foot">Lần đầu sử dụng? <button type="button" class="linkbtn" data-auth="register">Đăng ký bằng mã nhân viên</button></p>
+    </form>
+
+    <form id="regForm" hidden>
+      <div><h2>Đăng ký lần đầu</h2><p class="muted small" style="margin:4px 0 0">Chỉ mã nhân viên có trong danh sách đội ngũ mới đăng ký được. Mã nhân viên là tên đăng nhập lâu dài.</p></div>
+      <label class="f">Mã nhân viên<input id="rMa" autocomplete="username" autocapitalize="characters" required></label>
+      <label class="f">Mật khẩu (tối thiểu 6 ký tự)<input id="rPw" type="password" autocomplete="new-password" minlength="6" required></label>
+      <label class="f">Nhập lại mật khẩu<input id="rPw2" type="password" autocomplete="new-password" minlength="6" required></label>
+      <button class="btn primary" type="submit" id="rBtn">Hoàn tất đăng ký</button>
+      <p class="msg err" id="rMsg"></p>
+      <p class="auth-foot">Đã có tài khoản? <button type="button" class="linkbtn" data-auth="login">Đăng nhập</button></p>
+    </form>
+    <p class="auth-foot small">Quên mật khẩu? Liên hệ quản lý truyền thông để được đặt lại.</p>
+  </div>
+</div>
+
+<!-- KHUNG CHÍNH SAU ĐĂNG NHẬP -->
+<div id="appView" hidden>
+  <header class="top">
+    <div class="wrap">
+      <div class="bar">
+        <div class="brand"><div class="mark">PG</div><div class="grow"><h1 id="hName">–</h1><small id="hSub">–</small></div></div>
+        <span class="daychip" id="dayChip">–</span>
+        <button class="btn sm" id="logoutBtn">Đăng xuất</button>
+      </div>
+      <nav class="tabs" role="tablist" id="tabs"></nav>
+    </div>
+  </header>
+  <main class="wrap" id="main"></main>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+
+<script src="js/config.js"></script>
+<script src="js/scripts.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

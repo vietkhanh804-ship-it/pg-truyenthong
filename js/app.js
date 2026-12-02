@@ -1,0 +1,448 @@
+/* ===== Tiện ích ===== */
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const safeUrl = u => { u = String(u || "").trim(); if (!u) return ""; if (!/^https?:\/\//i.test(u)) u = "https://" + u; return /^https?:\/\/[^\s"'<>]+$/i.test(u) ? u : ""; };
+const pad = n => String(n).padStart(2, "0");
+const todayISO = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
+const addDays = (iso, n) => { const d = new Date(iso + "T00:00:00"); d.setDate(d.getDate() + n); return new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
+const diffDays = (a, b) => Math.round((new Date(b + "T00:00:00") - new Date(a + "T00:00:00")) / 864e5);
+const fmt = n => Number(n || 0).toLocaleString("vi-VN");
+const dmy = iso => iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : "";
+const PLAT = { tiktok: "TikTok", facebook: "Facebook", live: "Livestream" };
+const STATUS = { pending: "Chờ duyệt", approved: "Đã duyệt", rejected: "Không đạt" };
+const TOKEN_KEY = "pgkv_token";
+const ERR = {
+  LOGIN_FAILED: "Sai mã nhân viên hoặc mật khẩu.",
+  NOT_REGISTERED: "Mã này chưa đăng ký. Bấm “Đăng ký bằng mã nhân viên” để đặt mật khẩu lần đầu.",
+  LOCKED: "Nhập sai quá 5 lần. Vui lòng thử lại sau 15 phút.",
+  MA_NV_NOT_FOUND: "Mã nhân viên không có trong danh sách đội ngũ. Liên hệ quản lý để được thêm vào.",
+  ALREADY_REGISTERED: "Mã này đã đăng ký rồi. Hãy đăng nhập, hoặc nhờ quản lý đặt lại mật khẩu.",
+  PASSWORD_SHORT: "Mật khẩu cần tối thiểu 6 ký tự.",
+  WRONG_PASSWORD: "Mật khẩu hiện tại không đúng.",
+  SESSION_EXPIRED: "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.",
+  FORBIDDEN: "Bạn không có quyền thực hiện thao tác này.",
+  BAD_LINK: "Link không hợp lệ. Dán đầy đủ link bắt đầu bằng https://",
+  DUPLICATE_LINK: "Link này đã được nộp trước đó.",
+  CANNOT_LOCK_SELF: "Không thể khoá chính tài khoản của bạn.",
+  NETWORK: "Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại."
+};
+const errText = e => ERR[e?.message] || e?.message || "Có lỗi xảy ra.";
+
+let token = null, me = null, settings = {}, myPosts = [], adm = null, tab = null;
+const ui = { rankKey: "days", teamFilter: "all", teamQ: "", reviewStatus: "pending", reviewPg: "" };
+
+function store(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} }
+function load(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+function toast(m) { const t = $("toast"); t.textContent = m; t.hidden = false; clearTimeout(toast._t); toast._t = setTimeout(() => t.hidden = true, 2600); }
+
+const configured = () => window.CONFIG && /^https:\/\/.+\.supabase\.co/.test(CONFIG.SUPABASE_URL) && CONFIG.SUPABASE_ANON_KEY && !/YOUR-/.test(CONFIG.SUPABASE_ANON_KEY);
+
+async function rpc(fn, args = {}) {
+  let r;
+  try {
+    r = await fetch(`${CONFIG.SUPABASE_URL}/rest/v1/rpc/${fn}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", apikey: CONFIG.SUPABASE_ANON_KEY, Authorization: "Bearer " + CONFIG.SUPABASE_ANON_KEY },
+      body: JSON.stringify(args)
+    });
+  } catch (e) { throw new Error("NETWORK"); }
+  const txt = await r.text();
+  const j = txt ? JSON.parse(txt) : null;
+  if (!r.ok) {
+    const m = j?.message || "HTTP " + r.status;
+    if (m === "SESSION_EXPIRED") { logoutLocal(); }
+    throw new Error(m);
+  }
+  return j;
+}
+
+/* ===== Lộ trình ===== */
+function curDay() { const s = settings.start_date; return s ? diffDays(s, todayISO()) + 1 : null; }
+function curDayClamped() { const d = curDay(); return d == null ? 1 : Math.min(30, Math.max(1, d)); }
+function dayChipText() { const d = curDay(); return d == null ? "Chưa đặt ngày bắt đầu" : d < 1 ? `Bắt đầu sau ${1 - d} ngày` : d > 30 ? "Đã xong 30 ngày" : `Ngày ${d}/30`; }
+function brandTag() { let h = (settings.hashtag || "").trim(); if (h && !h.startsWith("#")) h = "#" + h; return h; }
+function tagsFor(d) { return [brandTag(), "#N" + pad(d)].filter(Boolean).join(" "); }
+function detectPlatform(link) { return /facebook\.com|fb\.watch|fb\.com/i.test(link) ? "facebook" : /tiktok\.com/i.test(link) ? "tiktok" : null; }
+
+function scriptCopyText(s) {
+  return `📌 KỊCH BẢN NGÀY ${s.d}/30: ${s.t}\nĐịnh dạng: ${s.f}\nMở đầu: ${s.h}\nNội dung:\n${s.b.map((x, i) => `${i + 1}. ${x}`).join("\n")}\nKêu gọi: ${s.c}\nGợi ý quay: ${s.g}\n\nHashtag BẮT BUỘC: ${tagsFor(s.d)}\nHashtag gợi ý: ${TAGS}\n➡️ Đăng xong vào web nộp link trước 21h.`;
+}
+function copyText(txt, okMsg) {
+  const fallback = () => { const ta = document.createElement("textarea"); ta.value = txt; document.body.appendChild(ta); ta.select(); try { document.execCommand("copy"); toast(okMsg); } catch (e) { toast("Không sao chép được, hãy bôi đen để copy"); } ta.remove(); };
+  if (navigator.clipboard?.writeText) navigator.clipboard.writeText(txt).then(() => toast(okMsg)).catch(fallback); else fallback();
+}
+
+function scriptCard(s, cd, withCopy = true) {
+  return `<article class="script${cd === s.d ? " now" : ""}">
+    <div class="spread"><span class="dnum">NGÀY ${pad(s.d)}${cd === s.d ? " · HÔM NAY" : ""}</span><span class="pill ${s.f.startsWith("Livestream") ? "warn" : "ind"}">${esc(s.f)}</span></div>
+    <h4>${esc(s.t)}</h4>
+    <dl><dt>Mở đầu</dt><dd class="hook">${esc(s.h)}</dd><dt>Nội dung</dt><dd><ol>${s.b.map(x => `<li>${esc(x)}</li>`).join("")}</ol></dd><dt>Kêu gọi</dt><dd>${esc(s.c)}</dd><dt>Gợi ý</dt><dd>${esc(s.g)}</dd><dt>Hashtag</dt><dd class="tags"><b>${esc(tagsFor(s.d))}</b> ${esc(TAGS)}</dd></dl>
+    ${withCopy ? `<div><button class="btn sm" data-copy="${s.d}">Sao chép kịch bản</button></div>` : ""}</article>`;
+}
+function scriptsView() {
+  const cd = curDay();
+  return `<section class="view"><div><h2>Kịch bản nội dung 30 ngày</h2><p class="muted" style="margin:2px 0 0">Thay phần trong [ngoặc vuông] bằng thông tin thật của shop. Mọi bài phải có hashtag bắt buộc.</p></div>
+    ${WEEKS.map(w => `<div class="view" style="gap:10px"><div class="weekhead"><span class="eyebrow">Giai đoạn ${w.n} · Ngày ${w.days[0]}–${w.days[1]}</span><h3>${esc(w.title)}</h3><span class="muted small">${esc(w.goal)}</span></div>
+    <div class="scripts">${S.filter(s => s.d >= w.days[0] && s.d <= w.days[1]).map(s => scriptCard(s, cd)).join("")}</div></div>`).join("")}</section>`;
+}
+function bindCopy() { document.querySelectorAll("[data-copy]").forEach(b => b.onclick = () => copyText(scriptCopyText(S[+b.dataset.copy - 1]), "Đã sao chép kịch bản ngày " + b.dataset.copy)); }
+
+function todayCard(extra = "") {
+  const cd = curDay(), s = S[curDayClamped() - 1], live = cd != null && cd >= 1 && cd <= 30;
+  return `<div class="panel today-card"><div class="spread"><div><span class="eyebrow">${live ? "Kịch bản hôm nay" : "Kịch bản"} · Ngày ${s.d}/30</span><h2 style="margin-top:4px">${esc(s.t)}</h2></div><button class="btn" data-copy="${s.d}">Sao chép kịch bản</button></div>
+    <div class="grid2" style="margin-top:12px"><div><p style="margin:0 0 6px" class="hook">Mở đầu: ${esc(s.h)}</p><ol>${s.b.map(x => `<li>${esc(x)}</li>`).join("")}</ol></div>
+    <div style="display:flex;flex-direction:column;gap:6px;font-size:13px"><div><span class="eyebrow">Định dạng</span><div>${esc(s.f)}</div></div><div><span class="eyebrow">Kêu gọi</span><div>${esc(s.c)}</div></div><div><span class="eyebrow">Gợi ý quay</span><div>${esc(s.g)}</div></div><div><span class="eyebrow">Hashtag bắt buộc</span><div class="tags" style="font-size:13px;color:var(--fg)"><b>${esc(tagsFor(s.d))}</b></div></div></div></div>${extra}</div>`;
+}
+
+/* ===== Xác thực ===== */
+function showAuth(mode = "login") {
+  $("appView").hidden = true; $("authView").hidden = false;
+  $("loginForm").hidden = mode !== "login"; $("regForm").hidden = mode !== "register";
+  $("setupNotice").hidden = configured();
+}
+document.querySelectorAll("[data-auth]").forEach(b => b.onclick = () => { showAuth(b.dataset.auth); $("lMsg").textContent = $("rMsg").textContent = ""; });
+
+$("loginForm").onsubmit = async e => {
+  e.preventDefault(); if (!configured()) return;
+  $("lBtn").disabled = true; $("lMsg").textContent = "";
+  try {
+    const r = await rpc("pg_login", { p_ma: $("lMa").value, p_password: $("lPw").value });
+    if (r.error) throw new Error(r.error);
+    token = r.token; store(TOKEN_KEY, token); $("lPw").value = ""; await enter();
+  } catch (err) { $("lMsg").textContent = errText(err); }
+  $("lBtn").disabled = false;
+};
+$("regForm").onsubmit = async e => {
+  e.preventDefault(); if (!configured()) return;
+  $("rMsg").textContent = "";
+  if ($("rPw").value !== $("rPw2").value) { $("rMsg").textContent = "Hai lần nhập mật khẩu không khớp."; return; }
+  $("rBtn").disabled = true;
+  try {
+    const r = await rpc("pg_register", { p_ma: $("rMa").value, p_password: $("rPw").value });
+    token = r.token; store(TOKEN_KEY, token); $("rPw").value = $("rPw2").value = ""; await enter(); toast("Đăng ký thành công");
+  } catch (err) { $("rMsg").textContent = errText(err); }
+  $("rBtn").disabled = false;
+};
+function logoutLocal() { token = null; me = null; adm = null; store(TOKEN_KEY, null); showAuth("login"); }
+$("logoutBtn").onclick = async () => { try { await rpc("pg_logout", { p_token: token }); } catch (e) {} logoutLocal(); };
+
+async function refresh() {
+  const r = await rpc("pg_me", { p_token: token });
+  me = r.me; settings = r.settings || {}; myPosts = r.posts || [];
+  if (me.is_admin) { const a = await rpc("adm_data", { p_token: token }); adm = a; settings = a.settings || settings; }
+}
+async function enter() {
+  await refresh();
+  $("authView").hidden = true; $("appView").hidden = false;
+  $("hName").textContent = me.name;
+  $("hSub").textContent = me.is_admin ? `Quản lý · ${me.ma_nv}` : `${me.ma_nv} · ${me.shop}`;
+  const tabs = me.is_admin ? ADMIN_TABS : PG_TABS;
+  const saved = load("pgkv_tab_" + (me.is_admin ? "a" : "p"));
+  tab = tabs.some(t => t[0] === saved) ? saved : tabs[0][0];
+  $("tabs").innerHTML = tabs.map(t => `<button role="tab" data-tab="${t[0]}">${t[1]}</button>`).join("");
+  $("tabs").querySelectorAll("button").forEach(b => b.onclick = () => { tab = b.dataset.tab; store("pgkv_tab_" + (me.is_admin ? "a" : "p"), tab); render(); window.scrollTo(0, 0); });
+  render();
+}
+async function reload(msg) {
+  try { await refresh(); render(); if (msg) toast(msg); } catch (e) { if (e.message !== "SESSION_EXPIRED") toast(errText(e)); }
+}
+
+/* ===== Render chung ===== */
+const PG_TABS = [["home", "Hôm nay"], ["mine", "Bài của tôi"], ["scripts", "Kịch bản 30 ngày"], ["account", "Tài khoản"]];
+const ADMIN_TABS = [["overview", "Tổng quan"], ["review", "Duyệt bài"], ["team", "Đội ngũ"], ["scripts", "Kịch bản"], ["settings", "Cài đặt"]];
+function render() {
+  $("dayChip").textContent = dayChipText();
+  $("tabs").querySelectorAll("button").forEach(b => b.setAttribute("aria-selected", b.dataset.tab === tab));
+  const v = VIEWS[tab];
+  $("main").innerHTML = v.html();
+  v.bind?.(); bindCopy();
+}
+
+/* ===== PG ===== */
+function myProgress() {
+  const ap = new Set(), pe = new Set();
+  myPosts.forEach(p => { if (p.status === "approved") ap.add(p.day); else if (p.status === "pending") pe.add(p.day); });
+  return { ap, pe };
+}
+function bigStrip(ap, pe) {
+  const cd = curDay(); let h = "";
+  for (let d = 1; d <= 30; d++) h += `<i class="${ap.has(d) ? "done" : pe.has(d) ? "pend" : cd != null && d < cd ? "miss" : ""}${cd === d ? " today" : ""}" title="Ngày ${d}">${d}</i>`;
+  return `<div class="strip big">${h}</div>`;
+}
+const VIEWS = {};
+VIEWS.home = {
+  html() {
+    const { ap, pe } = myProgress(), cd = curDayClamped();
+    return `<section class="view">
+      ${todayCard()}
+      <div class="panel"><h3 style="margin-bottom:4px">Nộp bài đăng</h3><p class="muted small" style="margin:0 0 12px">Dán link bài TikTok / Facebook / livestream. Bài phải có hashtag <b>${esc(tagsFor(cd))}</b>.</p>
+        <form id="subForm" class="form">
+          <label class="f full">Link bài<input type="url" id="sLink" placeholder="https://www.tiktok.com/@…/video/…" required inputmode="url"></label>
+          <label class="f">Ngày lộ trình<select id="sDay">${S.map(s => `<option value="${s.d}"${s.d === cd ? " selected" : ""}>Ngày ${s.d}: ${esc(s.t)}</option>`).join("")}</select></label>
+          <label class="f">Nền tảng<select id="sPlat"><option value="tiktok">TikTok</option><option value="facebook">Facebook</option><option value="live">Livestream</option></select></label>
+          <label class="f">Ngày đăng<input type="date" id="sDate" value="${todayISO()}" required></label>
+          <label class="f">Lượt xem<input type="number" id="sViews" min="0" step="1" inputmode="numeric" placeholder="0"></label>
+          <label class="f">Đơn chốt được<input type="number" id="sOrders" min="0" step="1" inputmode="numeric" placeholder="0"></label>
+          <label class="f full">Ghi chú<input id="sNote" maxlength="500" placeholder="VD: khách inbox hỏi giá"></label>
+          <div class="full row"><button class="btn primary" type="submit" id="sBtn">Nộp bài</button><span class="msg" id="sMsg"></span></div>
+        </form></div>
+      <div class="panel"><div class="spread"><h3>Tiến độ 30 ngày của tôi</h3><span class="muted small num">${ap.size} đã duyệt · ${pe.size} chờ duyệt</span></div>
+        <div style="margin-top:12px">${bigStrip(ap, pe)}</div>
+        <div class="row small muted" style="margin-top:10px;gap:14px"><span><span class="pill approved">■</span> Đã duyệt</span><span><span class="pill pending">■</span> Chờ duyệt</span><span><span class="pill rejected">■</span> Chưa nộp</span></div></div>
+    </section>`;
+  },
+  bind() {
+    $("sLink").oninput = () => { const p = detectPlatform($("sLink").value); if (p && $("sPlat").value !== "live") $("sPlat").value = p; };
+    $("subForm").onsubmit = async e => {
+      e.preventDefault(); $("sBtn").disabled = true; $("sMsg").className = "msg"; $("sMsg").textContent = "Đang gửi…";
+      try {
+        await rpc("pg_submit", { p_token: token, p_day: +$("sDay").value, p_platform: $("sPlat").value, p_link: $("sLink").value.trim(), p_date: $("sDate").value, p_views: +$("sViews").value || 0, p_orders: +$("sOrders").value || 0, p_note: $("sNote").value.trim() });
+        await reload("Đã nộp bài ngày " + $("sDay").value);
+      } catch (err) { $("sMsg").className = "msg err"; $("sMsg").textContent = errText(err); $("sBtn").disabled = false; }
+    };
+  }
+};
+VIEWS.mine = {
+  html() {
+    if (!myPosts.length) return `<section class="view"><h2>Bài của tôi</h2><div class="panel empty">Bạn chưa nộp bài nào. Vào tab “Hôm nay” để nộp bài đầu tiên.</div></section>`;
+    return `<section class="view"><div><h2>Bài của tôi</h2><p class="muted small" style="margin:2px 0 0">Cập nhật lượt xem mỗi chủ nhật. Bài đã duyệt không xoá được.</p></div><div class="card-list">
+    ${myPosts.map(p => { const u = safeUrl(p.link); return `<div class="post"><div class="spread"><b>Ngày ${p.day} · ${esc(PLAT[p.platform])}</b><span class="pill ${p.status}">${STATUS[p.status]}</span></div>
+      ${u ? `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(p.link)}</a>` : esc(p.link)}
+      <div class="meta"><span>Đăng ${esc(dmy(p.post_date))}</span>${p.note ? `<span>${esc(p.note)}</span>` : ""}${p.review_note ? `<span style="color:var(--bad)">Quản lý: ${esc(p.review_note)}</span>` : ""}</div>
+      <div class="row"><label class="f" style="width:110px">Lượt xem<input type="number" min="0" value="${+p.views || 0}" data-v="${p.id}" inputmode="numeric"></label><label class="f" style="width:90px">Đơn<input type="number" min="0" value="${+p.orders || 0}" data-o="${p.id}" inputmode="numeric"></label>
+      <button class="btn sm" data-save="${p.id}" style="align-self:end">Lưu số liệu</button>${p.status !== "approved" ? `<button class="btn sm danger" data-del="${p.id}" style="align-self:end">Xoá</button>` : ""}</div></div>`; }).join("")}</div></section>`;
+  },
+  bind() {
+    document.querySelectorAll("[data-save]").forEach(b => b.onclick = async () => {
+      const id = b.dataset.save; b.disabled = true;
+      try { await rpc("pg_update_post", { p_token: token, p_id: +id, p_views: +document.querySelector(`[data-v="${id}"]`).value || 0, p_orders: +document.querySelector(`[data-o="${id}"]`).value || 0 }); await reload("Đã lưu số liệu"); }
+      catch (e) { toast(errText(e)); b.disabled = false; }
+    });
+    bindTwoStep("[data-del]", async b => { await rpc("pg_delete_post", { p_token: token, p_id: +b.dataset.del }); await reload("Đã xoá bài"); });
+  }
+};
+VIEWS.scripts = { html: scriptsView };
+VIEWS.account = {
+  html() {
+    return `<section class="view"><h2>Tài khoản</h2>
+    <div class="panel"><dl style="display:grid;grid-template-columns:120px 1fr;gap:8px;margin:0">
+      <dt class="muted">Mã nhân viên</dt><dd style="margin:0"><b>${esc(me.ma_nv)}</b></dd><dt class="muted">Họ tên</dt><dd style="margin:0">${esc(me.name)}</dd>
+      <dt class="muted">Shop</dt><dd style="margin:0">${esc(me.shop)} <span class="pill ${me.type === "KA" ? "ka" : "ind"}">${esc(me.type)}</span></dd><dt class="muted">Kênh</dt><dd style="margin:0">${esc(me.channel)}</dd></dl>
+      <p class="muted small" style="margin:12px 0 0">Thông tin sai? Báo quản lý để sửa trong danh sách đội ngũ.</p></div>
+    <div class="panel"><h3 style="margin-bottom:12px">Đổi mật khẩu</h3><form id="pwForm" class="form">
+      <label class="f">Mật khẩu hiện tại<input type="password" id="pOld" autocomplete="current-password" required></label>
+      <label class="f">Mật khẩu mới<input type="password" id="pNew" autocomplete="new-password" minlength="6" required></label>
+      <div class="row"><button class="btn primary" type="submit">Đổi mật khẩu</button><span class="msg" id="pMsg"></span></div></form></div></section>`;
+  },
+  bind() {
+    $("pwForm").onsubmit = async e => { e.preventDefault();
+      try { await rpc("pg_change_password", { p_token: token, p_old: $("pOld").value, p_new: $("pNew").value }); $("pOld").value = $("pNew").value = ""; $("pMsg").className = "msg ok"; $("pMsg").textContent = "Đã đổi mật khẩu."; }
+      catch (err) { $("pMsg").className = "msg err"; $("pMsg").textContent = errText(err); } };
+  }
+};
+
+function bindTwoStep(sel, action) {
+  document.querySelectorAll(sel).forEach(b => b.onclick = async () => {
+    if (b.dataset.armed !== "1") { const t = b.textContent; b.dataset.armed = "1"; b.textContent = "Bấm lần nữa"; setTimeout(() => { if (b.isConnected) { b.dataset.armed = ""; b.textContent = t; } }, 3000); return; }
+    b.disabled = true; try { await action(b); } catch (e) { toast(errText(e)); b.disabled = false; }
+  });
+}
+
+/* ===== QUẢN LÝ ===== */
+const pgList = () => adm.employees.filter(e => !e.is_admin);
+function adminStats() {
+  const by = {}; pgList().forEach(e => by[e.key] = { ap: new Set(), pe: new Set(), views: 0, orders: 0, count: 0, last: null });
+  adm.posts.forEach(p => { const s = by[p.ma_nv]; if (!s) return; if (p.status === "rejected") return; s.count++; s.views += +p.views || 0; s.orders += +p.orders || 0; (p.status === "approved" ? s.ap : s.pe).add(p.day); if (!s.last || p.post_date > s.last) s.last = p.post_date; });
+  return by;
+}
+const empName = () => Object.fromEntries(adm.employees.map(e => [e.key, e]));
+
+VIEWS.overview = {
+  html() {
+    const st = adminStats(), pgs = pgList().filter(e => e.active), t = todayISO(), wk = addDays(t, -6);
+    const ind = pgs.filter(p => p.type === "IND").length, ka = pgs.length - ind, reg = pgs.filter(p => p.registered).length;
+    const valid = adm.posts.filter(p => p.status !== "rejected");
+    const todayPg = new Set(valid.filter(p => p.post_date === t).map(p => p.ma_nv));
+    const wPosts = valid.filter(p => p.post_date >= wk && p.post_date <= t);
+    const pending = adm.posts.filter(p => p.status === "pending").length;
+    const cd = curDay(), passed = cd == null ? 0 : Math.min(30, Math.max(0, cd));
+    let doneTxt = "–", doneSub = settings.start_date ? "lộ trình chưa bắt đầu" : "đặt ngày bắt đầu ở tab Cài đặt";
+    if (passed && pgs.length) { let done = 0; pgs.forEach(p => st[p.key].ap.forEach(d => { if (d <= passed) done++; })); doneTxt = Math.round(done / (passed * pgs.length) * 100) + "%"; doneSub = `${done}/${passed * pgs.length} lượt ngày đã duyệt`; }
+    // chart
+    const days = [...Array(14)].map((_, i) => addDays(t, i - 13)), counts = days.map(d => valid.filter(p => p.post_date === d).length);
+    const max = Math.max(4, ...counts), W = 560, H = 170, pl = 28, pb = 22, pt = 12, bw = (W - pl - 8) / 14, step = Math.ceil(max / 4), top = step * 4;
+    let g = ""; for (let i = 0; i <= 4; i++) { const y = pt + (H - pt - pb) * (1 - i / 4); g += `<line x1="${pl}" x2="${W - 4}" y1="${y}" y2="${y}" stroke="var(--line)"/><text x="${pl - 6}" y="${y + 3}" text-anchor="end">${step * i}</text>`; }
+    counts.forEach((c, i) => { const h = (H - pt - pb) * c / top, x = pl + i * bw + bw * .18, y = H - pb - h, isT = i === 13; g += `<rect x="${x}" y="${y}" width="${bw * .64}" height="${h}" rx="3" fill="${isT ? "var(--accent)" : "var(--accent-soft)"}" stroke="var(--accent)" stroke-width="${isT ? 0 : 1}"><title>${dmy(days[i])}: ${c} bài</title></rect>`; if (i % 2 === 1 || isT) g += `<text x="${x + bw * .32}" y="${H - 6}" text-anchor="middle">${dmy(days[i])}</text>`; if (c) g += `<text x="${x + bw * .32}" y="${y - 3}" text-anchor="middle" style="fill:var(--fg)">${c}</text>`; });
+    // remind
+    const two = addDays(t, -1);
+    const rem = pgs.filter(p => !(st[p.key].last && st[p.key].last >= two)).sort((a, b) => (st[a.key].last || "").localeCompare(st[b.key].last || ""));
+    this._rem = rem;
+    // rank
+    const ranked = pgs.map(p => ({ p, v: ui.rankKey === "days" ? st[p.key].ap.size : st[p.key].views })).sort((a, b) => b.v - a.v).slice(0, 10);
+    this._rank = ranked; const rmax = Math.max(1, ...ranked.map(r => r.v));
+    return `<section class="view">
+      <div class="tiles">
+        <div class="tile"><span class="eyebrow">PG đã đăng ký</span><b>${reg}/${pgs.length}</b><span class="sub">${ind} IND · ${ka} KA</span></div>
+        <div class="tile"><span class="eyebrow">Nộp bài hôm nay</span><b>${todayPg.size}/${pgs.length}</b><span class="sub">${pending} bài đang chờ duyệt</span></div>
+        <div class="tile"><span class="eyebrow">Bài 7 ngày</span><b>${fmt(wPosts.length)}</b><span class="sub">${fmt(wPosts.reduce((a, p) => a + (+p.views || 0), 0))} lượt xem</span></div>
+        <div class="tile"><span class="eyebrow">Hoàn thành lộ trình</span><b>${doneTxt}</b><span class="sub">${doneSub}</span></div>
+      </div>
+      ${todayCard()}
+      <div class="grid2">
+        <div class="panel"><div class="spread"><h3>Số bài nộp 14 ngày gần nhất</h3><span class="muted small">không tính bài bị từ chối</span></div><div class="chart" style="margin-top:12px"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Số bài nộp 14 ngày">${g}</svg></div></div>
+        <div class="panel"><div class="spread"><h3>Cần nhắc <span class="pill bad">${rem.length}</span></h3><button class="btn sm" id="copyRemind"${rem.length ? "" : " disabled"}>Sao chép tin nhắc Zalo</button></div>
+          <p class="muted small" style="margin:4px 0 8px">PG chưa nộp bài trong 2 ngày gần nhất</p>
+          <div class="list">${rem.length ? rem.slice(0, 10).map(p => `<div><span class="grow ellip"><b>${esc(p.name)}</b> <span class="muted">· ${esc(p.shop)}</span></span><span class="pill ${st[p.key].last ? "warn" : "bad"}">${st[p.key].last ? "Lần cuối " + dmy(st[p.key].last) : "Chưa nộp"}</span></div>`).join("") + (rem.length > 10 ? `<div class="muted small">và ${rem.length - 10} PG khác</div>` : "") : `<div class="empty">Cả đội đều đã nộp bài gần đây.</div>`}</div></div>
+      </div>
+      <div class="grid2">
+        <div class="panel"><div class="spread"><h3>Bảng xếp hạng</h3><div class="row"><div class="seg" id="rankSeg"><button aria-pressed="${ui.rankKey === "days"}" data-k="days">Ngày đã duyệt</button><button aria-pressed="${ui.rankKey === "views"}" data-k="views">Lượt xem</button></div><button class="btn sm" id="copyRank">Sao chép gửi Zalo</button></div></div>
+          <div class="list" style="margin-top:8px">${ranked.map((r, i) => `<div><span class="rank">${pad(i + 1)}</span><span class="grow"><span class="ellip" style="display:block"><b>${esc(r.p.name)}</b> <span class="pill ${r.p.type === "KA" ? "ka" : "ind"}">${esc(r.p.type)}</span></span><span style="display:block;height:4px;border-radius:2px;background:var(--sunk);margin-top:4px"><span style="display:block;height:4px;border-radius:2px;background:var(--accent);width:${r.v / rmax * 100}%"></span></span></span><span class="num" style="font-weight:600;min-width:56px;text-align:right">${ui.rankKey === "days" ? r.v + "/30" : fmt(r.v)}</span></div>`).join("") || `<div class="empty">Chưa có dữ liệu.</div>`}</div></div>
+        <div class="panel"><h3>Theo kênh</h3><div style="margin-top:12px;display:flex;flex-direction:column;gap:14px">${["IND", "KA"].map(k => { const list = pgs.filter(p => p.type === k), keys = new Set(list.map(p => p.key)), ps = valid.filter(p => keys.has(p.ma_nv)); return `<div><div class="spread"><span><span class="pill ${k === "KA" ? "ka" : "ind"}">${k}</span> <b>${list.length} PG</b> <span class="muted">· ${k === "IND" ? "đại lý độc lập" : "chuỗi KA"}</span></span><span class="muted num small">${list.filter(p => st[p.key].count).length}/${list.length} đã nộp</span></div><div class="row num" style="margin-top:6px;gap:18px;font-size:13px"><span><b>${fmt(ps.length)}</b> bài</span><span><b>${fmt(ps.reduce((a, p) => a + (+p.views || 0), 0))}</b> lượt xem</span><span><b>${fmt(ps.reduce((a, p) => a + (+p.orders || 0), 0))}</b> đơn</span></div></div>`; }).join("")}</div></div>
+      </div></section>`;
+  },
+  bind() {
+    document.querySelectorAll("#rankSeg button").forEach(b => b.onclick = () => { ui.rankKey = b.dataset.k; render(); });
+    const site = location.origin + location.pathname;
+    $("copyRemind").onclick = () => copyText(`⏰ NHẮC NỘP BÀI — ${dayChipText()}\nCác bạn sau chưa nộp bài 2 ngày gần nhất:\n${this._rem.map((p, i) => `${i + 1}. ${p.name} (${p.shop})`).join("\n")}\n👉 Đăng bài theo kịch bản rồi nộp link tại: ${site}`, "Đã sao chép tin nhắc");
+    $("copyRank").onclick = () => copyText(`🏆 BẢNG XẾP HẠNG ${ui.rankKey === "days" ? "SỐ NGÀY ĐÃ DUYỆT" : "LƯỢT XEM"} — ${dayChipText()}\n${this._rank.map((r, i) => `${i + 1}. ${r.p.name} (${r.p.shop}): ${ui.rankKey === "days" ? r.v + "/30 ngày" : fmt(r.v) + " lượt xem"}`).join("\n")}\nCố lên cả đội! 💪`, "Đã sao chép bảng xếp hạng");
+  }
+};
+
+VIEWS.review = {
+  html() {
+    const E = empName();
+    const list = adm.posts.filter(p => (ui.reviewStatus === "all" || p.status === ui.reviewStatus) && (!ui.reviewPg || p.ma_nv === ui.reviewPg));
+    const cnt = k => adm.posts.filter(p => p.status === k).length;
+    return `<section class="view"><div><h2>Duyệt bài</h2><p class="muted small" style="margin:2px 0 0">Mở link, kiểm tra bài đúng kịch bản và có hashtag <b>${esc(brandTag() || "(chưa đặt)")}</b> + mã ngày, rồi bấm Duyệt hoặc Không đạt.</p></div>
+      <div class="filters"><div class="seg" id="stSeg">${[["pending", `Chờ duyệt (${cnt("pending")})`], ["approved", `Đã duyệt (${cnt("approved")})`], ["rejected", `Không đạt (${cnt("rejected")})`], ["all", "Tất cả"]].map(([k, l]) => `<button aria-pressed="${ui.reviewStatus === k}" data-k="${k}">${l}</button>`).join("")}</div>
+        <select id="rvPg"><option value="">Tất cả PG</option>${pgList().map(e => `<option value="${esc(e.key)}"${ui.reviewPg === e.key ? " selected" : ""}>${esc(e.name)}</option>`).join("")}</select>
+        <button class="btn sm" id="csvBtn">Tải CSV</button></div>
+      <div class="tablebox"><table><thead><tr><th>Ngày đăng</th><th>PG</th><th>Ngày LT</th><th>Nền tảng</th><th>Link</th><th class="num">Xem</th><th class="num">Đơn</th><th>Ghi chú PG</th><th>Có hashtag</th><th>Nhận xét</th><th>Trạng thái</th><th></th></tr></thead><tbody>
+      ${list.length ? list.slice(0, 400).map(p => { const u = safeUrl(p.link), e = E[p.ma_nv]; return `<tr>
+        <td class="num" style="white-space:nowrap">${esc(dmy(p.post_date))}</td><td class="name">${esc(e?.name || p.ma_nv)}<div class="muted small" style="font-weight:400">${esc(e?.shop || "")}</div></td><td class="num">${p.day}</td><td>${esc(PLAT[p.platform])}</td>
+        <td>${u ? `<div class="links"><a href="${esc(u)}" target="_blank" rel="noopener">Mở bài</a></div>` : ""}</td><td class="num">${fmt(p.views)}</td><td class="num">${fmt(p.orders)}</td><td class="small" style="max-width:180px">${esc(p.note)}</td>
+        <td><input type="checkbox" data-hh="${p.id}"${p.has_hashtag ? " checked" : ""} style="width:18px;height:18px" aria-label="Có hashtag"></td>
+        <td><input data-rn="${p.id}" value="${esc(p.review_note)}" placeholder="Lý do nếu không đạt" style="min-width:160px;font-size:13px;padding:5px 8px"></td>
+        <td><span class="pill ${p.status}">${STATUS[p.status]}</span></td>
+        <td style="white-space:nowrap"><button class="btn sm" data-rv="${p.id}" data-st="approved">Duyệt</button> <button class="btn sm danger" data-rv="${p.id}" data-st="rejected">Không đạt</button> <button class="btn sm" data-adel="${p.id}">Xoá</button></td></tr>`; }).join("") : `<tr><td colspan="12" class="empty">Không có bài nào ở mục này.</td></tr>`}
+      </tbody></table></div></section>`;
+  },
+  bind() {
+    document.querySelectorAll("#stSeg button").forEach(b => b.onclick = () => { ui.reviewStatus = b.dataset.k; render(); });
+    $("rvPg").onchange = () => { ui.reviewPg = $("rvPg").value; render(); };
+    document.querySelectorAll("[data-rv]").forEach(b => b.onclick = async () => {
+      const id = b.dataset.rv; b.disabled = true;
+      try { await rpc("adm_review", { p_token: token, p_id: +id, p_status: b.dataset.st, p_has_hashtag: document.querySelector(`[data-hh="${id}"]`).checked, p_note: document.querySelector(`[data-rn="${id}"]`).value.trim() }); await reload(b.dataset.st === "approved" ? "Đã duyệt" : "Đã đánh dấu không đạt"); }
+      catch (e) { toast(errText(e)); b.disabled = false; }
+    });
+    bindTwoStep("[data-adel]", async b => { await rpc("adm_delete_post", { p_token: token, p_id: +b.dataset.adel }); await reload("Đã xoá bài"); });
+    $("csvBtn").onclick = () => {
+      const E = empName(), q = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+      const rows = [["Ngày đăng", "Mã NV", "PG", "Shop", "Kênh", "Ngày LT", "Nền tảng", "Link", "Lượt xem", "Đơn", "Ghi chú", "Có hashtag", "Trạng thái", "Nhận xét"]]
+        .concat(adm.posts.map(p => { const e = E[p.ma_nv] || {}; return [p.post_date, e.ma_nv, e.name, e.shop, e.type, p.day, PLAT[p.platform], p.link, p.views, p.orders, p.note, p.has_hashtag ? "Có" : p.has_hashtag === false ? "Không" : "", STATUS[p.status], p.review_note]; }));
+      const blob = new Blob(["\ufeff" + rows.map(r => r.map(q).join(",")).join("\n")], { type: "text/csv;charset=utf-8" });
+      const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `bai-dang-pg-${todayISO()}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    };
+  }
+};
+
+VIEWS.team = {
+  html() {
+    const st = adminStats(), cd = curDay(), q = ui.teamQ.toLowerCase();
+    const list = pgList().filter(p => (ui.teamFilter === "all" || p.type === ui.teamFilter) && (!q || `${p.name} ${p.shop} ${p.channel} ${p.ma_nv}`.toLowerCase().includes(q)));
+    return `<section class="view">
+      <div><h2>Đội ngũ PG</h2><p class="muted small" style="margin:2px 0 0">Dải 30 ô: xanh = đã duyệt, vàng = chờ duyệt, đỏ = ngày đã qua mà chưa nộp.</p></div>
+      <div class="filters"><input id="tQ" type="search" placeholder="Tìm tên, mã NV, shop…" value="${esc(ui.teamQ)}"><div class="seg" id="tSeg">${["all", "IND", "KA"].map(k => `<button aria-pressed="${ui.teamFilter === k}" data-k="${k}">${k === "all" ? "Tất cả" : k}</button>`).join("")}</div></div>
+      <div class="tablebox"><table><thead><tr><th>Mã NV</th><th>PG</th><th>Shop / Kênh</th><th>Loại</th><th>Tài khoản</th><th>MXH</th><th>Tiến độ 30 ngày</th><th class="num">Duyệt</th><th class="num">Lượt xem</th><th>Ghi chú</th><th></th></tr></thead><tbody>
+      ${list.length ? list.map(p => { const s = st[p.key]; let strip = ""; for (let d = 1; d <= 30; d++) strip += `<i class="${s.ap.has(d) ? "done" : s.pe.has(d) ? "pend" : cd != null && d < cd ? "miss" : ""}${cd === d ? " today" : ""}" title="Ngày ${d}"></i>`; const tt = safeUrl(p.tiktok), fb = safeUrl(p.facebook);
+        return `<tr><td class="num" style="font-family:var(--f-mono);font-size:12px">${esc(p.ma_nv)}</td><td class="name">${esc(p.name)}</td><td><div>${esc(p.shop)}</div><div class="muted small">${esc(p.channel)}</div></td><td><span class="pill ${p.type === "KA" ? "ka" : "ind"}">${esc(p.type)}</span></td>
+        <td>${!p.active ? `<span class="pill off">Đã khoá</span>` : p.registered ? `<span class="pill ok">Đã đăng ký</span>` : `<span class="pill warn">Chưa đăng ký</span>`}</td>
+        <td><div class="links">${tt ? `<a href="${esc(tt)}" target="_blank" rel="noopener">TikTok</a>` : ""}${fb ? `<a href="${esc(fb)}" target="_blank" rel="noopener">Fanpage</a>` : ""}</div></td>
+        <td><div class="strip">${strip}</div></td><td class="num">${s.ap.size}</td><td class="num">${fmt(s.views)}</td><td class="small" style="max-width:180px">${esc(p.note)}</td>
+        <td style="white-space:nowrap">${p.registered ? `<button class="btn sm" data-reset="${esc(p.key)}">Đặt lại MK</button> ` : ""}<button class="btn sm${p.active ? " danger" : ""}" data-act="${esc(p.key)}" data-on="${p.active ? "0" : "1"}">${p.active ? "Khoá" : "Mở khoá"}</button></td></tr>`; }).join("") : `<tr><td colspan="11" class="empty">${pgList().length ? "Không tìm thấy PG phù hợp." : "Chưa có PG nào. Dán danh sách từ Excel ở khung bên dưới."}</td></tr>`}
+      </tbody></table></div>
+      <div class="panel"><h3>Nhập / cập nhật danh sách từ Excel</h3>
+        <p class="muted small" style="margin:4px 0 10px">Trong Excel, bôi đen cả dòng tiêu đề và các dòng PG rồi copy (Ctrl/Cmd + C), dán vào đây. Cần có cột <b>Mã NV</b> và <b>PG / Họ tên</b>; các cột Tên Shop, Tên Kênh, Kênh KA/IND, Link TikTok, Link Fanpage, Ghi chú được nhận theo tên tiêu đề. PG đã có (cùng mã) sẽ được cập nhật, mật khẩu giữ nguyên. Cột Mã NV nên định dạng Text để giữ số 0 ở đầu.</p>
+        <textarea id="imp" placeholder="Mã NV&#9;PG&#9;Tên Shop&#9;Tên Kênh&#9;Kênh KA/ IND&#9;Link Titok&#9;Link Fanpage"></textarea>
+        <div class="row" style="margin-top:10px"><button class="btn" id="impCheck">Xem trước</button><button class="btn primary" id="impSave" disabled>Lưu danh sách</button><span class="msg" id="impMsg"></span></div>
+        <div id="impPrev" style="margin-top:10px"></div></div>
+    </section>`;
+  },
+  bind() {
+    $("tQ").oninput = () => { ui.teamQ = $("tQ").value; const pos = $("tQ").selectionStart; render(); $("tQ").focus(); $("tQ").setSelectionRange(pos, pos); };
+    document.querySelectorAll("#tSeg button").forEach(b => b.onclick = () => { ui.teamFilter = b.dataset.k; render(); });
+    bindTwoStep("[data-reset]", async b => { await rpc("adm_reset_password", { p_token: token, p_ma: b.dataset.reset }); await reload("Đã đặt lại. PG vào web bấm “Đăng ký” để tạo mật khẩu mới."); });
+    document.querySelectorAll("[data-act]").forEach(b => b.onclick = async () => { b.disabled = true; try { await rpc("adm_set_active", { p_token: token, p_ma: b.dataset.act, p_active: b.dataset.on === "1" }); await reload(b.dataset.on === "1" ? "Đã mở khoá" : "Đã khoá tài khoản"); } catch (e) { toast(errText(e)); b.disabled = false; } });
+    let parsed = [];
+    $("imp").oninput = () => { $("impSave").disabled = true; parsed = []; $("impPrev").innerHTML = ""; $("impMsg").textContent = ""; };
+    $("impCheck").onclick = () => {
+      const r = parseExcelPaste($("imp").value); parsed = r.rows;
+      $("impMsg").className = "msg " + (r.error ? "err" : "ok"); $("impMsg").textContent = r.error || `Đọc được ${parsed.length} PG.`;
+      $("impSave").disabled = !parsed.length;
+      const keys = new Set(adm.employees.map(e => e.key));
+      $("impPrev").innerHTML = parsed.length ? `<div class="tablebox"><table><thead><tr><th>Mã NV</th><th>PG</th><th>Shop</th><th>Kênh</th><th>Loại</th><th>TikTok</th><th></th></tr></thead><tbody>${parsed.map(p => `<tr><td style="font-family:var(--f-mono)">${esc(p.ma_nv)}</td><td>${esc(p.name)}</td><td>${esc(p.shop)}</td><td>${esc(p.channel)}</td><td>${esc(p.type)}</td><td class="small ellip" style="max-width:200px">${esc(p.tiktok)}</td><td>${keys.has(p.ma_nv.toLowerCase()) ? `<span class="pill off">Cập nhật</span>` : `<span class="pill ok">Mới</span>`}</td></tr>`).join("")}</tbody></table></div>` : "";
+    };
+    $("impSave").onclick = async () => {
+      $("impSave").disabled = true;
+      try { const n = await rpc("adm_upsert_employees", { p_token: token, p_rows: parsed }); await reload(`Đã lưu ${n} PG`); }
+      catch (e) { $("impMsg").className = "msg err"; $("impMsg").textContent = errText(e); $("impSave").disabled = false; }
+    };
+  }
+};
+
+function parseExcelPaste(text) {
+  const lines = text.replace(/\r/g, "").split("\n").filter(l => l.trim());
+  if (!lines.length) return { rows: [], error: "Chưa có dữ liệu." };
+  const cells = lines.map(l => l.split("\t").map(c => c.trim()));
+  const norm = s => s.toLowerCase().normalize("NFC");
+  const head = cells[0].map(norm);
+  const map = {};
+  head.forEach((h, i) => {
+    if (/\bka\b/.test(h) && /\bind\b/.test(h) || h === "loại") map.type ??= i;
+    else if (/tiktok|titok/.test(h)) map.tiktok ??= i;
+    else if (/fanpage|facebook/.test(h)) map.facebook ??= i;
+    else if (/^mã|mã nv|mã nhân viên/.test(h)) map.ma_nv ??= i;
+    else if (/shop/.test(h)) map.shop ??= i;
+    else if (/kênh/.test(h)) map.channel ??= i;
+    else if (/^pg$|họ tên|họ và tên|tên pg/.test(h)) map.name ??= i;
+    else if (/ghi chú/.test(h)) map.note ??= i;
+  });
+  if (map.ma_nv == null || map.name == null) return { rows: [], error: "Không thấy cột “Mã NV” và “PG / Họ tên” ở dòng tiêu đề. Hãy copy kèm dòng tiêu đề." };
+  const rows = [];
+  cells.slice(1).forEach(c => {
+    const g = k => map[k] == null ? "" : (c[map[k]] || "");
+    const ma = g("ma_nv"), name = g("name");
+    if (!ma || !name || /^ví dụ/i.test(c[0] || "")) return;
+    rows.push({ ma_nv: ma, name, shop: g("shop"), channel: g("channel"), type: /ka/i.test(g("type")) ? "KA" : "IND", tiktok: g("tiktok"), facebook: g("facebook"), note: g("note") });
+  });
+  const seen = new Set(), dup = rows.find(r => { const k = r.ma_nv.toLowerCase(); if (seen.has(k)) return true; seen.add(k); return false; });
+  if (dup) return { rows: [], error: `Mã NV “${dup.ma_nv}” bị trùng trong danh sách.` };
+  return { rows, error: rows.length ? "" : "Không có dòng PG nào có đủ Mã NV và tên." };
+}
+
+VIEWS.settings = {
+  html() {
+    return `<section class="view"><h2>Cài đặt chương trình</h2>
+      <div class="panel"><form id="setForm" class="form">
+        <label class="f">Ngày bắt đầu lộ trình<input type="date" id="stDate" value="${esc(settings.start_date || "")}"><span class="hint">Ngày 1 của kịch bản. Hôm nay đang là: ${esc(dayChipText())}</span></label>
+        <label class="f">Hashtag độc quyền<input id="stTag" value="${esc(settings.hashtag || "")}" placeholder="#TenHashtag"><span class="hint">Mỗi bài sẽ kèm hashtag này và mã ngày, ví dụ ${esc((brandTag() || "#TenHashtag") + " #N05")}</span></label>
+        <div class="full row"><button class="btn primary" type="submit">Lưu cài đặt</button><span class="msg" id="stMsg"></span></div></form></div>
+      <div class="panel"><h3>Link gửi PG</h3><p class="muted small" style="margin:4px 0 10px">PG mở link này trên điện thoại, bấm “Đăng ký bằng mã nhân viên” ở lần đầu.</p>
+        <div class="row"><input readonly value="${esc(location.origin + location.pathname)}" id="siteUrl" style="max-width:420px"><button class="btn" id="copyUrl">Sao chép</button></div></div></section>`;
+  },
+  bind() {
+    $("setForm").onsubmit = async e => { e.preventDefault();
+      let tag = $("stTag").value.trim().replace(/\s+/g, ""); if (tag && !tag.startsWith("#")) tag = "#" + tag;
+      try { await rpc("adm_settings", { p_token: token, p_start: $("stDate").value || null, p_hashtag: tag }); await reload("Đã lưu cài đặt"); }
+      catch (err) { $("stMsg").className = "msg err"; $("stMsg").textContent = errText(err); } };
+    $("copyUrl").onclick = () => copyText($("siteUrl").value, "Đã sao chép link");
+  }
+};
+
+/* ===== Khởi động ===== */
+(async () => {
+  token = load(TOKEN_KEY);
+  if (!configured()) { showAuth("login"); return; }
+  if (!token) { showAuth("login"); return; }
+  try { await enter(); } catch (e) { if (e.message !== "SESSION_EXPIRED") { showAuth("login"); $("lMsg").textContent = errText(e); } }
+})();
