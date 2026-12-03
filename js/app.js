@@ -66,7 +66,8 @@ async function rpc(fn, args = {}) {
 function curDay() { const s = settings.start_date; return s ? diffDays(s, todayISO()) + 1 : null; }
 function curDayClamped() { const d = curDay(); return d == null ? 1 : Math.min(30, Math.max(1, d)); }
 function dayChipText() { const d = curDay(); return d == null ? "Chưa đặt ngày bắt đầu" : d < 1 ? `Bắt đầu sau ${1 - d} ngày` : d > 30 ? "Đã xong 30 ngày" : `Ngày ${d}/30`; }
-function brandTag() { let h = (settings.hashtag || "").trim(); if (h && !h.startsWith("#")) h = "#" + h; return h; }
+const splitTags = h => String(h || "").split(/[#\s,]+/).filter(Boolean).map(t => "#" + t).join(" ");
+function brandTag() { return splitTags(settings.hashtag); }
 function tagsFor(d) { return [brandTag(), "#N" + pad(d)].filter(Boolean).join(" "); }
 function detectPlatform(link) { return /facebook\.com|fb\.watch|fb\.com/i.test(link) ? "facebook" : /tiktok\.com/i.test(link) ? "tiktok" : null; }
 
@@ -410,7 +411,7 @@ VIEWS.settings = {
   },
   bind() {
     $("setForm").onsubmit = async e => { e.preventDefault();
-      let tag = $("stTag").value.trim().replace(/\s+/g, ""); if (tag && !tag.startsWith("#")) tag = "#" + tag;
+      const tag = splitTags($("stTag").value);
       try { await rpc("adm_settings", { p_token: token, p_start: $("stDate").value || null, p_hashtag: tag, p_sheet_id: $("stSheet").value.trim() }); await reload("Đã lưu cài đặt"); }
       catch (err) { $("stMsg").className = "msg err"; $("stMsg").textContent = errText(err); } };
     $("copyUrl").onclick = () => copyText($("siteUrl").value, "Đã sao chép link");
