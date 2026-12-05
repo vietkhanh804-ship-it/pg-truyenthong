@@ -35,7 +35,7 @@ const SYNC_ERR = {
   NO_SHEET: "Chưa đặt link Google Sheet ở tab Cài đặt."
 };
 let token = null, me = null, settings = {}, myPosts = [], adm = null, tab = null;
-const ui = { rankKey: "days", teamFilter: "all", teamQ: "", reviewStatus: "pending", reviewPg: "" };
+const ui = { subDate: null, rankKey: "days", teamFilter: "all", teamQ: "", reviewStatus: "pending", reviewPg: "" };
 
 function store(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} }
 function load(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
@@ -298,6 +298,7 @@ VIEWS.overview = {
           <p class="muted small" style="margin:4px 0 8px">PG chưa nộp bài trong 2 ngày gần nhất</p>
           <div class="list">${rem.length ? rem.slice(0, 10).map(p => `<div><span class="grow ellip"><b>${esc(p.name)}</b> <span class="muted">· ${esc(p.shop)}</span></span><span class="pill ${st[p.key].last ? "warn" : "bad"}">${st[p.key].last ? "Lần cuối " + dmy(st[p.key].last) : "Chưa nộp"}</span></div>`).join("") + (rem.length > 10 ? `<div class="muted small">và ${rem.length - 10} PG khác</div>` : "") : `<div class="empty">Cả đội đều đã nộp bài gần đây.</div>`}</div></div>
       </div>
+      ${submittedPanel()}
       <div class="grid2">
         <div class="panel"><div class="spread"><h3>Bảng xếp hạng</h3><div class="row"><div class="seg" id="rankSeg"><button aria-pressed="${ui.rankKey === "days"}" data-k="days">Ngày đã duyệt</button><button aria-pressed="${ui.rankKey === "views"}" data-k="views">Lượt xem</button></div><button class="btn sm" id="copyRank">Sao chép gửi Zalo</button></div></div>
           <div class="list" style="margin-top:8px">${ranked.map((r, i) => `<div><span class="rank">${pad(i + 1)}</span><span class="grow"><span class="ellip" style="display:block"><b>${esc(r.p.name)}</b> <span class="pill ${r.p.type === "KA" ? "ka" : "ind"}">${esc(r.p.type)}</span></span><span style="display:block;height:4px;border-radius:2px;background:var(--sunk);margin-top:4px"><span style="display:block;height:4px;border-radius:2px;background:var(--accent);width:${r.v / rmax * 100}%"></span></span></span><span class="num" style="font-weight:600;min-width:56px;text-align:right">${ui.rankKey === "days" ? r.v + "/30" : fmt(r.v)}</span></div>`).join("") || `<div class="empty">Chưa có dữ liệu.</div>`}</div></div>
@@ -308,9 +309,36 @@ VIEWS.overview = {
     document.querySelectorAll("#rankSeg button").forEach(b => b.onclick = () => { ui.rankKey = b.dataset.k; render(); });
     const site = location.origin + location.pathname;
     $("copyRemind").onclick = () => copyText(`⏰ NHẮC NỘP BÀI — ${dayChipText()}\nCác bạn sau chưa nộp bài 2 ngày gần nhất:\n${this._rem.map((p, i) => `${i + 1}. ${p.name} (${p.shop})`).join("\n")}\n👉 Đăng bài theo kịch bản rồi nộp link tại: ${site}`, "Đã sao chép tin nhắc");
+    bindSubmitted();
     $("copyRank").onclick = () => copyText(`🏆 BẢNG XẾP HẠNG ${ui.rankKey === "days" ? "SỐ NGÀY ĐÃ DUYỆT" : "LƯỢT XEM"} — ${dayChipText()}\n${this._rank.map((r, i) => `${i + 1}. ${r.p.name} (${r.p.shop}): ${ui.rankKey === "days" ? r.v + "/30 ngày" : fmt(r.v) + " lượt xem"}`).join("\n")}\nCố lên cả đội! 💪`, "Đã sao chép bảng xếp hạng");
   }
 };
+
+/* Danh sách PG đã nộp bài trong một ngày, kèm link, để gửi Zalo */
+function submittedList(date) {
+  const E = empName(), by = {};
+  adm.posts.filter(p => p.post_date === date && p.status !== "rejected").forEach(p => (by[p.ma_nv] ||= []).push(p));
+  return Object.entries(by).map(([k, ps]) => ({ e: E[k] || { name: k, shop: "" }, ps: ps.sort((a, b) => a.id - b.id) }))
+    .sort((a, b) => a.e.name.localeCompare(b.e.name, "vi"));
+}
+function submittedPanel() {
+  const d = ui.subDate || todayISO(), list = submittedList(d), n = list.reduce((a, x) => a + x.ps.length, 0);
+  return `<div class="panel"><div class="spread"><h3>PG đã nộp bài <span class="pill ok">${list.length} PG · ${n} bài</span></h3>
+    <div class="row"><input type="date" id="subDate" value="${esc(d)}" style="width:auto"><button class="btn sm" id="copySub"${list.length ? "" : " disabled"}>Sao chép danh sách kèm link</button></div></div>
+    <div class="list" style="margin-top:8px">${list.length ? list.map((x, i) => `<div><span class="rank">${pad(i + 1)}</span><span class="grow"><b>${esc(x.e.name)}</b> <span class="muted">· ${esc(x.e.shop)}</span>
+      <span class="links" style="margin-top:4px">${x.ps.map(p => { const u = safeUrl(p.link); return u ? `<a href="${esc(u)}" target="_blank" rel="noopener">Ngày ${p.day} · ${esc(PLAT[p.platform])}</a>` : ""; }).join("")}</span></span>
+      <span class="pill ${x.ps.every(p => p.status === "approved") ? "approved" : "pending"}">${x.ps.length} bài</span></div>`).join("") : `<div class="empty">Chưa có PG nào nộp bài ngày ${esc(dmy(d))}.</div>`}</div></div>`;
+}
+function bindSubmitted() {
+  $("subDate").onchange = () => { ui.subDate = $("subDate").value || null; render(); };
+  $("copySub").onclick = () => {
+    const d = ui.subDate || todayISO(), list = submittedList(d), n = list.reduce((a, x) => a + x.ps.length, 0);
+    const cd = settings.start_date ? diffDays(settings.start_date, d) + 1 : null;
+    const head = `📋 DANH SÁCH NỘP BÀI ${dmy(d)}${cd && cd >= 1 && cd <= 30 ? ` (Ngày ${cd}/30)` : ""}`;
+    const body = list.map((x, i) => `${i + 1}. ${x.e.name}${x.e.shop ? ` (${x.e.shop})` : ""}${x.ps.length > 1 ? ` – ${x.ps.length} bài` : ""}\n${x.ps.map(p => `   ${p.link}`).join("\n")}`).join("\n");
+    copyText(`${head}\n${body}\n\nTổng: ${list.length} PG · ${n} bài. Cảm ơn các bạn! 💪`, `Đã sao chép ${list.length} PG`);
+  };
+}
 
 VIEWS.review = {
   html() {
