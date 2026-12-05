@@ -298,7 +298,7 @@ VIEWS.overview = {
           <p class="muted small" style="margin:4px 0 8px">PG chưa nộp bài trong 2 ngày gần nhất</p>
           <div class="list">${rem.length ? rem.slice(0, 10).map(p => `<div><span class="grow ellip"><b>${esc(p.name)}</b> <span class="muted">· ${esc(p.shop)}</span></span><span class="pill ${st[p.key].last ? "warn" : "bad"}">${st[p.key].last ? "Lần cuối " + dmy(st[p.key].last) : "Chưa nộp"}</span></div>`).join("") + (rem.length > 10 ? `<div class="muted small">và ${rem.length - 10} PG khác</div>` : "") : `<div class="empty">Cả đội đều đã nộp bài gần đây.</div>`}</div></div>
       </div>
-      ${submittedPanel()}
+      <div class="grid2">${submittedPanel()}${zeroPanel()}</div>
       <div class="grid2">
         <div class="panel"><div class="spread"><h3>Bảng xếp hạng</h3><div class="row"><div class="seg" id="rankSeg"><button aria-pressed="${ui.rankKey === "days"}" data-k="days">Ngày đã duyệt</button><button aria-pressed="${ui.rankKey === "views"}" data-k="views">Lượt xem</button></div><button class="btn sm" id="copyRank">Sao chép gửi Zalo</button></div></div>
           <div class="list" style="margin-top:8px">${ranked.map((r, i) => `<div><span class="rank">${pad(i + 1)}</span><span class="grow"><span class="ellip" style="display:block"><b>${esc(r.p.name)}</b> <span class="pill ${r.p.type === "KA" ? "ka" : "ind"}">${esc(r.p.type)}</span></span><span style="display:block;height:4px;border-radius:2px;background:var(--sunk);margin-top:4px"><span style="display:block;height:4px;border-radius:2px;background:var(--accent);width:${r.v / rmax * 100}%"></span></span></span><span class="num" style="font-weight:600;min-width:56px;text-align:right">${ui.rankKey === "days" ? r.v + "/30" : fmt(r.v)}</span></div>`).join("") || `<div class="empty">Chưa có dữ liệu.</div>`}</div></div>
@@ -329,7 +329,21 @@ function submittedPanel() {
       <span class="links" style="margin-top:4px">${x.ps.map(p => { const u = safeUrl(p.link); return u ? `<a href="${esc(u)}" target="_blank" rel="noopener">Ngày ${p.day} · ${esc(PLAT[p.platform])}</a>` : ""; }).join("")}</span></span>
       <span class="pill ${x.ps.every(p => p.status === "approved") ? "approved" : "pending"}">${x.ps.length} bài</span></div>`).join("") : `<div class="empty">Chưa có PG nào nộp bài ngày ${esc(dmy(d))}.</div>`}</div></div>`;
 }
+function zeroList() {
+  const has = new Set(adm.posts.filter(p => p.status !== "rejected").map(p => p.ma_nv));
+  return livePgs().filter(e => !has.has(e.key)).sort((a, b) => a.name.localeCompare(b.name, "vi"));
+}
+function zeroPanel() {
+  const list = zeroList();
+  return `<div class="panel"><div class="spread"><h3>Chưa nộp bài nào <span class="pill bad">${list.length}</span></h3><button class="btn sm" id="copyZero"${list.length ? "" : " disabled"}>Sao chép danh sách</button></div>
+    <p class="muted small" style="margin:4px 0 8px">PG có số video đã nộp bằng 0 (tính từ đầu chương trình)</p>
+    <div class="list">${list.length ? list.map((e, i) => `<div><span class="rank">${pad(i + 1)}</span><span class="grow ellip"><b>${esc(e.name)}</b> <span class="muted">· ${esc(e.shop)}</span></span>${e.registered ? `<span class="pill bad">0 video</span>` : `<span class="pill warn">Chưa đăng ký</span>`}</div>`).join("") : `<div class="empty">Tất cả PG đều đã nộp ít nhất 1 bài.</div>`}</div></div>`;
+}
 function bindSubmitted() {
+  $("copyZero").onclick = () => {
+    const list = zeroList(), site = location.origin + location.pathname;
+    copyText(`⚠️ DANH SÁCH CHƯA NỘP VIDEO NÀO (tính đến ${dmy(todayISO())})\n${list.map((e, i) => `${i + 1}. ${e.name}${e.shop ? ` (${e.shop})` : ""}${e.registered ? "" : " – chưa đăng ký tài khoản"}`).join("\n")}\n\n👉 Các bạn đăng video theo kịch bản và nộp link tại: ${site}`, `Đã sao chép ${list.length} PG`);
+  };
   $("subDate").onchange = () => { ui.subDate = $("subDate").value || null; render(); };
   $("copySub").onclick = () => {
     const d = ui.subDate || todayISO(), list = submittedList(d), n = list.reduce((a, x) => a + x.ps.length, 0);
