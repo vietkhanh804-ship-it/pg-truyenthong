@@ -266,7 +266,9 @@ function adminStats() {
 }
 const empName = () => Object.fromEntries(adm.employees.map(e => [e.key, e]));
 
-/* Gộp theo kênh TikTok: nhiều PG chung 1 kênh tính là 1 kênh; video nộp trùng (cùng link hoặc cùng lượt xem trong 1 kênh) chỉ tính 1 lần */
+/* Gộp theo kênh TikTok: nhiều PG chung 1 kênh tính là 1 kênh; video nộp trùng (cùng link, hoặc nằm trong DUP_POST_IDS) chỉ tính 1 lần.
+   DUP_POST_IDS: id bài nộp lại một video đã có (link rút gọn khác nhau nhưng mở ra cùng video), xác minh khi cập nhật lượt xem 21/12/2026. */
+const DUP_POST_IDS = new Set([75, 76, 77, 145, 158, 165, 182, 256, 259, 286, 287, 288, 292]);
 const normType = t => String(t || "").trim().toUpperCase() === "KA" ? "KA" : "IND";
 function channelKey(e) { const m = String(e.tiktok || "").match(/@([\w.]+)/); return m ? "@" + m[1].toLowerCase() : "n:" + String(e.channel || e.shop || e.key).trim().toLowerCase(); }
 function channelStats() {
@@ -274,9 +276,9 @@ function channelStats() {
   livePgs().forEach(e => { const k = channelKey(e); of[e.key] = k; (ch[k] ||= { key: k, name: (e.channel || e.shop || e.name).trim(), shop: (e.shop || "").trim(), type: normType(e.type), tiktok: safeUrl(e.tiktok), pgs: [], views: 0, videos: 0, dup: 0, best: null, seen: new Set() }).pgs.push(e.name); });
   adm.posts.filter(p => p.status !== "rejected").sort((a, b) => a.id - b.id).forEach(p => {
     const c = ch[of[p.ma_nv]]; if (!c) return;
-    const v = +p.views || 0, lk = String(p.link || "").split(/[?#\s]/)[0].toLowerCase(), sig = v > 0 ? "v" + v : "l" + lk;
-    if (c.seen.has(sig) || c.seen.has("l" + lk)) { c.dup++; return; }
-    c.seen.add(sig); c.seen.add("l" + lk); c.videos++; c.views += v; if (!c.best || v > (+c.best.views || 0)) c.best = p;
+    const v = +p.views || 0, lk = String(p.link || "").split(/[?#\s]/)[0].toLowerCase();
+    if (DUP_POST_IDS.has(p.id) || c.seen.has(lk)) { c.dup++; return; }
+    c.seen.add(lk); c.videos++; c.views += v; if (!c.best || v > (+c.best.views || 0)) c.best = p;
   });
   return Object.values(ch).sort((a, b) => b.views - a.views || b.videos - a.videos);
 }
