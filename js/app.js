@@ -164,7 +164,7 @@ async function reload(msg) {
 
 /* ===== Render chung ===== */
 const PG_TABS = [["home", "Hôm nay"], ["mine", "Bài của tôi"], ["scripts", "Kịch bản 30 ngày"], ["account", "Tài khoản"]];
-const ADMIN_TABS = [["overview", "Tổng quan"], ["review", "Duyệt bài"], ["team", "Đội ngũ"], ["scripts", "Kịch bản"], ["settings", "Cài đặt"]];
+const ADMIN_TABS = [["overview", "Tổng quan"], ["top", "Top kênh"], ["review", "Duyệt bài"], ["team", "Đội ngũ"], ["scripts", "Kịch bản"], ["settings", "Cài đặt"]];
 function render() {
   $("dayChip").textContent = dayChipText();
   $("tabs").querySelectorAll("button").forEach(b => b.setAttribute("aria-selected", b.dataset.tab === tab));
@@ -266,56 +266,124 @@ function adminStats() {
 }
 const empName = () => Object.fromEntries(adm.employees.map(e => [e.key, e]));
 
+/* Gộp theo kênh TikTok: nhiều PG chung 1 kênh tính là 1 kênh; video nộp trùng (cùng link hoặc cùng lượt xem trong 1 kênh) chỉ tính 1 lần */
+const normType = t => String(t || "").trim().toUpperCase() === "KA" ? "KA" : "IND";
+function channelKey(e) { const m = String(e.tiktok || "").match(/@([\w.]+)/); return m ? "@" + m[1].toLowerCase() : "n:" + String(e.channel || e.shop || e.key).trim().toLowerCase(); }
+function channelStats() {
+  const ch = {}, of = {};
+  livePgs().forEach(e => { const k = channelKey(e); of[e.key] = k; (ch[k] ||= { key: k, name: (e.channel || e.shop || e.name).trim(), shop: (e.shop || "").trim(), type: normType(e.type), tiktok: safeUrl(e.tiktok), pgs: [], views: 0, videos: 0, dup: 0, best: null, seen: new Set() }).pgs.push(e.name); });
+  adm.posts.filter(p => p.status !== "rejected").sort((a, b) => a.id - b.id).forEach(p => {
+    const c = ch[of[p.ma_nv]]; if (!c) return;
+    const v = +p.views || 0, lk = String(p.link || "").split(/[?#\s]/)[0].toLowerCase(), sig = v > 0 ? "v" + v : "l" + lk;
+    if (c.seen.has(sig) || c.seen.has("l" + lk)) { c.dup++; return; }
+    c.seen.add(sig); c.seen.add("l" + lk); c.videos++; c.views += v; if (!c.best || v > (+c.best.views || 0)) c.best = p;
+  });
+  return Object.values(ch).sort((a, b) => b.views - a.views || b.videos - a.videos);
+}
+function viewsCheckedAt() { const d = adm.posts.map(p => p.views_checked_at || "").sort().pop(); return d ? dmy(d.slice(0, 10)) + "/" + d.slice(0, 4) : ""; }
+const MEDAL = ["🥇", "🥈", "🥉"];
+function hbars(list, max, type) {
+  return `<div class="hbars">${list.map((c, i) => `<div class="hbar" title="${esc(c.name)}: ${fmt(c.views)} lượt xem · ${c.videos} video">
+    <span class="rank">${pad(i + 1)}</span><span class="hb-name ellip"><b>${esc(c.name)}</b> <span class="muted small">${esc(c.pgs.join(", "))}</span></span>
+    <span class="hb-track"><span class="hb-fill ${type === "KA" ? "ka" : "ind"}" style="width:${max ? Math.max(c.views ? 1.5 : 0, c.views / max * 100) : 0}%"></span></span>
+    <span class="num hb-val">${fmt(c.views)}</span></div>`).join("") || `<div class="empty">Chưa có kênh.</div>`}</div>`;
+}
+
 VIEWS.overview = {
   html() {
-    const st = adminStats(), pgs = livePgs(), t = todayISO(), wk = addDays(t, -6);
-    const ind = pgs.filter(p => p.type === "IND").length, ka = pgs.length - ind, reg = pgs.filter(p => p.registered).length;
+    const st = adminStats(), pgs = livePgs(), t = todayISO();
+    const chs = channelStats(), totalViews = chs.reduce((a, c) => a + c.views, 0), totalVideos = chs.reduce((a, c) => a + c.videos, 0);
     const valid = adm.posts.filter(p => p.status !== "rejected");
     const todayPg = new Set(valid.filter(p => p.post_date === t).map(p => p.ma_nv));
-    const wPosts = valid.filter(p => p.post_date >= wk && p.post_date <= t);
     const pending = adm.posts.filter(p => p.status === "pending").length;
+    const active = pgs.filter(p => st[p.key].count).length, reg = pgs.filter(p => p.registered).length;
     const cd = curDay(), passed = cd == null ? 0 : Math.min(30, Math.max(0, cd));
-    let doneTxt = "–", doneSub = settings.start_date ? "lộ trình chưa bắt đầu" : "đặt ngày bắt đầu ở tab Cài đặt";
+    let doneTxt = "–", doneSub = settings.start_date ? "lộ trình chưa bắt đầu" : "chưa đặt ngày bắt đầu";
     if (passed && pgs.length) { let done = 0; pgs.forEach(p => st[p.key].ap.forEach(d => { if (d <= passed) done++; })); doneTxt = Math.round(done / (passed * pgs.length) * 100) + "%"; doneSub = `${done}/${passed * pgs.length} lượt ngày đã duyệt`; }
-    // chart
+    // IND vs KA
+    const grp = ["IND", "KA"].map(k => { const cs = chs.filter(c => c.type === k), list = pgs.filter(p => normType(p.type) === k); const v = cs.reduce((a, c) => a + c.views, 0), n = cs.reduce((a, c) => a + c.videos, 0); return { k, cs, list, v, n, act: list.filter(p => st[p.key].count).length, avg: n ? Math.round(v / n) : 0 }; });
+    const share = totalViews ? Math.round(grp[0].v / totalViews * 100) : 0;
+    // chart 14 ngày
     const days = [...Array(14)].map((_, i) => addDays(t, i - 13)), counts = days.map(d => valid.filter(p => p.post_date === d).length);
-    const max = Math.max(4, ...counts), W = 560, H = 170, pl = 28, pb = 22, pt = 12, bw = (W - pl - 8) / 14, step = Math.ceil(max / 4), top = step * 4;
-    let g = ""; for (let i = 0; i <= 4; i++) { const y = pt + (H - pt - pb) * (1 - i / 4); g += `<line x1="${pl}" x2="${W - 4}" y1="${y}" y2="${y}" stroke="var(--line)"/><text x="${pl - 6}" y="${y + 3}" text-anchor="end">${step * i}</text>`; }
-    counts.forEach((c, i) => { const h = (H - pt - pb) * c / top, x = pl + i * bw + bw * .18, y = H - pb - h, isT = i === 13; g += `<rect x="${x}" y="${y}" width="${bw * .64}" height="${h}" rx="3" fill="${isT ? "var(--accent)" : "var(--accent-soft)"}" stroke="var(--accent)" stroke-width="${isT ? 0 : 1}"><title>${dmy(days[i])}: ${c} bài</title></rect>`; if (i % 2 === 1 || isT) g += `<text x="${x + bw * .32}" y="${H - 6}" text-anchor="middle">${dmy(days[i])}</text>`; if (c) g += `<text x="${x + bw * .32}" y="${y - 3}" text-anchor="middle" style="fill:var(--fg)">${c}</text>`; });
-    // remind
+    const max = Math.max(4, ...counts), W = 560, H = 180, pl = 28, pb = 22, pt = 14, bw = (W - pl - 8) / 14, step = Math.ceil(max / 4), top = step * 4;
+    let g = ""; for (let i = 0; i <= 4; i++) { const y = pt + (H - pt - pb) * (1 - i / 4); g += `<line x1="${pl}" x2="${W - 4}" y1="${y}" y2="${y}" stroke="var(--line)" stroke-dasharray="${i ? "2 3" : ""}"/><text x="${pl - 6}" y="${y + 3}" text-anchor="end">${step * i}</text>`; }
+    counts.forEach((c, i) => { const h = (H - pt - pb) * c / top, x = pl + i * bw + bw * .2, y = H - pb - h, isT = i === 13; g += `<g class="bar-hit"><rect x="${pl + i * bw}" y="${pt}" width="${bw}" height="${H - pt - pb}" fill="transparent"/><rect x="${x}" y="${y}" width="${bw * .6}" height="${h}" rx="4" fill="${isT ? "var(--accent)" : "var(--chart-bar)"}"/><title>${dmy(days[i])}: ${c} bài</title></g>`; if (i % 2 === 1 || isT) g += `<text x="${x + bw * .3}" y="${H - 6}" text-anchor="middle">${dmy(days[i])}</text>`; if (c) g += `<text x="${x + bw * .3}" y="${y - 4}" text-anchor="middle" class="val">${c}</text>`; });
+    // nhắc + xếp hạng
     const two = addDays(t, -1);
     const rem = pgs.filter(p => !(st[p.key].last && st[p.key].last >= two)).sort((a, b) => (st[a.key].last || "").localeCompare(st[b.key].last || ""));
     this._rem = rem;
-    // rank
     const ranked = pgs.map(p => ({ p, v: ui.rankKey === "days" ? st[p.key].ap.size : st[p.key].views })).sort((a, b) => b.v - a.v).slice(0, 10);
     this._rank = ranked; const rmax = Math.max(1, ...ranked.map(r => r.v));
+    const chk = viewsCheckedAt();
     return `<section class="view">
-      <div class="tiles">
-        <div class="tile"><span class="eyebrow">PG đã đăng ký</span><b>${reg}/${pgs.length}</b><span class="sub">${ind} IND · ${ka} KA</span></div>
-        <div class="tile"><span class="eyebrow">Nộp bài hôm nay</span><b>${todayPg.size}/${pgs.length}</b><span class="sub">${pending} bài đang chờ duyệt</span></div>
-        <div class="tile"><span class="eyebrow">Bài 7 ngày</span><b>${fmt(wPosts.length)}</b><span class="sub">${fmt(wPosts.reduce((a, p) => a + (+p.views || 0), 0))} lượt xem</span></div>
-        <div class="tile"><span class="eyebrow">Hoàn thành lộ trình</span><b>${doneTxt}</b><span class="sub">${doneSub}</span></div>
+      <div class="hero">
+        <div><span class="eyebrow">Tổng lượt xem toàn đội${chk ? ` · cập nhật ${chk}` : ""}</span><div class="hero-num num">${fmt(totalViews)}</div><span class="muted small">từ ${fmt(totalVideos)} video, không tính video nộp trùng</span></div>
+        <div class="split" aria-label="Tỉ lệ lượt xem IND và KA"><div class="split-bar"><span class="ind" style="width:${share}%"></span><span class="ka" style="width:${100 - share}%"></span></div>
+          <div class="spread small"><span><i class="dot ind"></i>IND <b class="num">${fmt(grp[0].v)}</b> (${share}%)</span><span><i class="dot ka"></i>KA <b class="num">${fmt(grp[1].v)}</b> (${100 - share}%)</span></div></div>
       </div>
-      ${todayCard()}
+      <div class="tiles">
+        <div class="tile"><span class="eyebrow">Video đã nộp</span><b class="num">${fmt(valid.length)}</b><span class="sub">${pending ? `<span class="pill warn">${pending} chờ duyệt</span>` : "không có bài chờ duyệt"}</span></div>
+        <div class="tile"><span class="eyebrow">PG đã có bài</span><b class="num">${active}/${pgs.length}</b><span class="sub">${reg}/${pgs.length} đã đăng ký tài khoản</span></div>
+        <div class="tile"><span class="eyebrow">Nộp bài hôm nay</span><b class="num">${todayPg.size}/${pgs.length}</b><span class="sub">${dmy(t)} · ${dayChipText()}</span></div>
+        <div class="tile"><span class="eyebrow">Hoàn thành lộ trình</span><b class="num">${doneTxt}</b><span class="sub">${doneSub}</span></div>
+      </div>
       <div class="grid2">
+        <div class="panel"><div class="spread"><h3>Top 3 kênh theo lượt xem</h3><button class="btn sm" data-goto="top">Xem bảng Top kênh →</button></div>
+          <div class="mini-top">${grp.map(x => `<div><div class="row" style="gap:6px"><span class="pill ${x.k === "KA" ? "ka" : "ind"}">${x.k}</span><span class="muted small">${x.cs.length} kênh · TB ${fmt(x.avg)} lượt/video</span></div>
+            <ol class="mini-list">${x.cs.slice(0, 3).map((c, i) => `<li><span>${MEDAL[i]}</span><span class="grow ellip"><b>${esc(c.name)}</b></span><span class="num"><b>${fmt(c.views)}</b></span></li>`).join("") || `<li class="muted">Chưa có dữ liệu</li>`}</ol></div>`).join("")}</div></div>
         <div class="panel"><div class="spread"><h3>Số bài nộp 14 ngày gần nhất</h3><span class="muted small">không tính bài bị từ chối</span></div><div class="chart" style="margin-top:12px"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Số bài nộp 14 ngày">${g}</svg></div></div>
+      </div>
+      <div class="grid2">
+        <div class="panel"><div class="spread"><h3>Bảng xếp hạng PG</h3><div class="row"><div class="seg" id="rankSeg"><button aria-pressed="${ui.rankKey === "days"}" data-k="days">Ngày đã duyệt</button><button aria-pressed="${ui.rankKey === "views"}" data-k="views">Lượt xem</button></div><button class="btn sm" id="copyRank">Sao chép gửi Zalo</button></div></div>
+          <div class="list" style="margin-top:8px">${ranked.map((r, i) => `<div><span class="rank">${i < 3 ? MEDAL[i] : pad(i + 1)}</span><span class="grow"><span class="ellip" style="display:block"><b>${esc(r.p.name)}</b> <span class="pill ${normType(r.p.type) === "KA" ? "ka" : "ind"}">${normType(r.p.type)}</span> <span class="muted small">${esc(r.p.shop)}</span></span><span class="meter"><span class="${normType(r.p.type) === "KA" ? "ka" : "ind"}" style="width:${r.v / rmax * 100}%"></span></span></span><span class="num" style="font-weight:600;min-width:64px;text-align:right">${ui.rankKey === "days" ? r.v + "/30" : fmt(r.v)}</span></div>`).join("") || `<div class="empty">Chưa có dữ liệu.</div>`}</div></div>
         <div class="panel"><div class="spread"><h3>Cần nhắc <span class="pill bad">${rem.length}</span></h3><button class="btn sm" id="copyRemind"${rem.length ? "" : " disabled"}>Sao chép tin nhắc Zalo</button></div>
           <p class="muted small" style="margin:4px 0 8px">PG chưa nộp bài trong 2 ngày gần nhất</p>
           <div class="list">${rem.length ? rem.slice(0, 10).map(p => `<div><span class="grow ellip"><b>${esc(p.name)}</b> <span class="muted">· ${esc(p.shop)}</span></span><span class="pill ${st[p.key].last ? "warn" : "bad"}">${st[p.key].last ? "Lần cuối " + dmy(st[p.key].last) : "Chưa nộp"}</span></div>`).join("") + (rem.length > 10 ? `<div class="muted small">và ${rem.length - 10} PG khác</div>` : "") : `<div class="empty">Cả đội đều đã nộp bài gần đây.</div>`}</div></div>
       </div>
       <div class="grid2">${submittedPanel()}${zeroPanel()}</div>
-      <div class="grid2">
-        <div class="panel"><div class="spread"><h3>Bảng xếp hạng</h3><div class="row"><div class="seg" id="rankSeg"><button aria-pressed="${ui.rankKey === "days"}" data-k="days">Ngày đã duyệt</button><button aria-pressed="${ui.rankKey === "views"}" data-k="views">Lượt xem</button></div><button class="btn sm" id="copyRank">Sao chép gửi Zalo</button></div></div>
-          <div class="list" style="margin-top:8px">${ranked.map((r, i) => `<div><span class="rank">${pad(i + 1)}</span><span class="grow"><span class="ellip" style="display:block"><b>${esc(r.p.name)}</b> <span class="pill ${r.p.type === "KA" ? "ka" : "ind"}">${esc(r.p.type)}</span></span><span style="display:block;height:4px;border-radius:2px;background:var(--sunk);margin-top:4px"><span style="display:block;height:4px;border-radius:2px;background:var(--accent);width:${r.v / rmax * 100}%"></span></span></span><span class="num" style="font-weight:600;min-width:56px;text-align:right">${ui.rankKey === "days" ? r.v + "/30" : fmt(r.v)}</span></div>`).join("") || `<div class="empty">Chưa có dữ liệu.</div>`}</div></div>
-        <div class="panel"><h3>Theo kênh</h3><div style="margin-top:12px;display:flex;flex-direction:column;gap:14px">${["IND", "KA"].map(k => { const list = pgs.filter(p => p.type === k), keys = new Set(list.map(p => p.key)), ps = valid.filter(p => keys.has(p.ma_nv)); return `<div><div class="spread"><span><span class="pill ${k === "KA" ? "ka" : "ind"}">${k}</span> <b>${list.length} PG</b> <span class="muted">· ${k === "IND" ? "đại lý độc lập" : "chuỗi KA"}</span></span><span class="muted num small">${list.filter(p => st[p.key].count).length}/${list.length} đã nộp</span></div><div class="row num" style="margin-top:6px;gap:18px;font-size:13px"><span><b>${fmt(ps.length)}</b> bài</span><span><b>${fmt(ps.reduce((a, p) => a + (+p.views || 0), 0))}</b> lượt xem</span></div></div>`; }).join("")}</div></div>
-      </div></section>`;
+      <details class="panel fold"><summary><h3 style="display:inline">Kịch bản hôm nay</h3> <span class="muted small">bấm để xem</span></summary><div style="margin-top:12px">${todayCard()}</div></details>
+      </section>`;
   },
   bind() {
     document.querySelectorAll("#rankSeg button").forEach(b => b.onclick = () => { ui.rankKey = b.dataset.k; render(); });
     const site = location.origin + location.pathname;
     $("copyRemind").onclick = () => copyText(`⏰ NHẮC NỘP BÀI — ${dayChipText()}\nCác bạn sau chưa nộp bài 2 ngày gần nhất:\n${this._rem.map((p, i) => `${i + 1}. ${p.name} (${p.shop})`).join("\n")}\n👉 Đăng bài theo kịch bản rồi nộp link tại: ${site}`, "Đã sao chép tin nhắc");
-    bindSubmitted();
+    bindSubmitted(); bindGoto();
     $("copyRank").onclick = () => copyText(`🏆 BẢNG XẾP HẠNG ${ui.rankKey === "days" ? "SỐ NGÀY ĐÃ DUYỆT" : "LƯỢT XEM"} — ${dayChipText()}\n${this._rank.map((r, i) => `${i + 1}. ${r.p.name} (${r.p.shop}): ${ui.rankKey === "days" ? r.v + "/30 ngày" : fmt(r.v) + " lượt xem"}`).join("\n")}\nCố lên cả đội! 💪`, "Đã sao chép bảng xếp hạng");
+  }
+};
+function bindGoto() { document.querySelectorAll("[data-goto]").forEach(b => b.onclick = () => { tab = b.dataset.goto; store("pgkv_tab_a", tab); render(); window.scrollTo(0, 0); }); }
+
+/* Top kênh IND / KA theo lượt xem */
+VIEWS.top = {
+  html() {
+    const chs = channelStats(), chk = viewsCheckedAt();
+    const dup = chs.reduce((a, c) => a + c.dup, 0);
+    const block = k => {
+      const cs = chs.filter(c => c.type === k), top = cs.slice(0, 3), max = cs[0]?.views || 0, v = cs.reduce((a, c) => a + c.views, 0);
+      const order = top.length === 3 ? [top[1], top[0], top[2]] : top;
+      return `<div class="panel top-block ${k === "KA" ? "is-ka" : "is-ind"}">
+        <div class="spread"><div><span class="pill ${k === "KA" ? "ka" : "ind"}">${k}</span> <h2 style="display:inline;margin-left:6px">Top 3 kênh ${k}</h2><div class="muted small" style="margin-top:4px">${cs.length} kênh · tổng ${fmt(v)} lượt xem</div></div></div>
+        <div class="podium">${order.map(c => { const i = top.indexOf(c), b = c.best, bu = b && safeUrl(b.link); return `<div class="pod p${i + 1}">
+          <div class="medal">${MEDAL[i]}</div><div class="pod-name">${esc(c.name)}</div><div class="muted small ellip2">${esc(c.pgs.join(" · "))}</div>
+          <div class="pod-num num">${fmt(c.views)}</div><div class="muted small">lượt xem</div>
+          <div class="pod-meta small"><span><b class="num">${c.videos}</b> video</span><span>TB <b class="num">${fmt(c.videos ? Math.round(c.views / c.videos) : 0)}</b>/video</span></div>
+          <div class="links" style="justify-content:center">${c.tiktok ? `<a href="${esc(c.tiktok)}" target="_blank" rel="noopener">Kênh</a>` : ""}${bu ? `<a href="${esc(bu)}" target="_blank" rel="noopener">Video top ${fmt(b.views)}</a>` : ""}</div>
+        </div>`; }).join("") || `<div class="empty">Chưa có dữ liệu.</div>`}</div>
+        <h3 style="margin-top:8px">Xếp hạng tất cả kênh ${k}</h3>${hbars(cs, max, k)}</div>`;
+    };
+    this._chs = chs;
+    return `<section class="view">
+      <div class="spread"><div><h2>Top kênh theo lượt xem</h2><p class="muted small" style="margin:2px 0 0">Gộp theo kênh TikTok (nhiều PG chung 1 kênh tính là 1 kênh). Video nộp trùng chỉ tính 1 lần${dup ? ` (đã gộp ${dup} bài trùng)` : ""}. Không tính bài bị từ chối.${chk ? ` Lượt xem cập nhật ${chk}.` : ""}</p></div>
+        <button class="btn primary" id="copyTop">Sao chép Top 3 gửi Zalo</button></div>
+      <div class="top-grid">${block("IND")}${block("KA")}</div></section>`;
+  },
+  bind() {
+    $("copyTop").onclick = () => {
+      const part = k => { const cs = this._chs.filter(c => c.type === k).slice(0, 3); return `🏆 TOP 3 KÊNH ${k}\n${cs.map((c, i) => `${MEDAL[i]} ${c.name} – ${fmt(c.views)} lượt xem (${c.videos} video)\n    PG: ${c.pgs.join(", ")}`).join("\n")}`; };
+      const chk = viewsCheckedAt();
+      copyText(`📊 TOP KÊNH THEO LƯỢT XEM${chk ? ` (cập nhật ${chk})` : ""}\n\n${part("IND")}\n\n${part("KA")}\n\nChúc mừng các kênh dẫn đầu! Cả đội cố lên 💪`, "Đã sao chép Top 3");
+    };
   }
 };
 
