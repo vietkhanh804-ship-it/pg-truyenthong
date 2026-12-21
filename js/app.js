@@ -348,13 +348,9 @@ VIEWS.overview = {
             <ol class="mini-list">${x.cs.slice(0, 3).map((c, i) => `<li><span>${MEDAL[i]}</span><span class="grow ellip"><b>${esc(c.name)}</b></span><span class="num"><b>${fmt(c.views)}</b></span></li>`).join("") || `<li class="muted">Chưa có dữ liệu</li>`}</ol></div>`).join("")}</div></div>
         <div class="panel"><div class="spread"><h3>Số bài nộp 14 ngày gần nhất</h3><span class="muted small">không tính bài bị từ chối</span></div><div class="chart" style="margin-top:12px"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Số bài nộp 14 ngày">${g}</svg></div></div>
       </div>
-      <div class="grid2">
-        <div class="panel"><div class="spread"><h3>Bảng xếp hạng PG</h3><div class="row"><div class="seg" id="rankSeg"><button aria-pressed="${ui.rankKey === "days"}" data-k="days">Ngày đã duyệt</button><button aria-pressed="${ui.rankKey === "views"}" data-k="views">Lượt xem</button></div><button class="btn sm" id="copyRank">Sao chép gửi Zalo</button></div></div>
+      <div class="grid2">${["IND", "KA"].map(k => remindPanel(k, rem.filter(p => normType(p.type) === k), st)).join("")}</div>
+      <div class="panel"><div class="spread"><h3>Bảng xếp hạng PG</h3><div class="row"><div class="seg" id="rankSeg"><button aria-pressed="${ui.rankKey === "days"}" data-k="days">Ngày đã duyệt</button><button aria-pressed="${ui.rankKey === "views"}" data-k="views">Lượt xem</button></div><button class="btn sm" id="copyRank">Sao chép gửi Zalo</button></div></div>
           <div class="list" style="margin-top:8px">${ranked.map((r, i) => `<div><span class="rank">${i < 3 ? MEDAL[i] : pad(i + 1)}</span><span class="grow"><span class="ellip" style="display:block"><b>${esc(r.p.name)}</b> <span class="pill ${normType(r.p.type) === "KA" ? "ka" : "ind"}">${normType(r.p.type)}</span> <span class="muted small">${esc(r.p.shop)}</span></span><span class="meter"><span class="${normType(r.p.type) === "KA" ? "ka" : "ind"}" style="width:${r.v / rmax * 100}%"></span></span></span><span class="num" style="font-weight:600;min-width:64px;text-align:right">${ui.rankKey === "days" ? r.v + "/30" : fmt(r.v)}</span></div>`).join("") || `<div class="empty">Chưa có dữ liệu.</div>`}</div></div>
-        <div class="panel"><div class="spread"><h3>Cần nhắc <span class="pill bad">${rem.length}</span></h3><button class="btn sm" id="copyRemind"${rem.length ? "" : " disabled"}>Sao chép tin nhắc Zalo</button></div>
-          <p class="muted small" style="margin:4px 0 8px">PG chưa nộp bài trong 2 ngày gần nhất</p>
-          <div class="list">${rem.length ? rem.slice(0, 10).map(p => `<div><span class="grow ellip"><b>${esc(p.name)}</b> <span class="muted">· ${esc(p.shop)}</span></span><span class="pill ${st[p.key].last ? "warn" : "bad"}">${st[p.key].last ? "Lần cuối " + dmy(st[p.key].last) : "Chưa nộp"}</span></div>`).join("") + (rem.length > 10 ? `<div class="muted small">và ${rem.length - 10} PG khác</div>` : "") : `<div class="empty">Cả đội đều đã nộp bài gần đây.</div>`}</div></div>
-      </div>
       <div class="grid2">${submittedPanel()}${zeroPanel()}</div>
       <details class="panel fold"><summary><h3 style="display:inline">Kịch bản hôm nay</h3> <span class="muted small">bấm để xem</span></summary><div style="margin-top:12px">${todayCard()}</div></details>
       </section>`;
@@ -362,11 +358,18 @@ VIEWS.overview = {
   bind() {
     document.querySelectorAll("#rankSeg button").forEach(b => b.onclick = () => { ui.rankKey = b.dataset.k; render(); });
     const site = location.origin + location.pathname;
-    $("copyRemind").onclick = () => copyText(`⏰ NHẮC NỘP BÀI — ${dayChipText()}\nCác bạn sau chưa nộp bài 2 ngày gần nhất:\n${this._rem.map((p, i) => `${i + 1}. ${p.name} (${p.shop})`).join("\n")}\n👉 Đăng bài theo kịch bản rồi nộp link tại: ${site}`, "Đã sao chép tin nhắc");
+    document.querySelectorAll("[data-remind]").forEach(b => b.onclick = () => { const k = b.dataset.remind, list = this._rem.filter(p => normType(p.type) === k);
+      copyText(`⏰ NHẮC NỘP BÀI KÊNH ${k} — ${dayChipText()}\nCác bạn sau chưa nộp bài 2 ngày gần nhất:\n${list.map((p, i) => `${i + 1}. ${p.name} (${p.shop})`).join("\n")}\n👉 Đăng bài theo kịch bản rồi nộp link tại: ${site}`, `Đã sao chép tin nhắc ${k}`); });
     bindSubmitted(); bindGoto();
     $("copyRank").onclick = () => copyText(`🏆 BẢNG XẾP HẠNG ${ui.rankKey === "days" ? "SỐ NGÀY ĐÃ DUYỆT" : "LƯỢT XEM"} — ${dayChipText()}\n${this._rank.map((r, i) => `${i + 1}. ${r.p.name} (${r.p.shop}): ${ui.rankKey === "days" ? r.v + "/30 ngày" : fmt(r.v) + " lượt xem"}`).join("\n")}\nCố lên cả đội! 💪`, "Đã sao chép bảng xếp hạng");
   }
 };
+function remindPanel(k, list, st) {
+  const cls = k === "KA" ? "ka" : "ind";
+  return `<div class="panel"><div class="spread"><h3>Cần nhắc <span class="pill ${cls}">${k}</span> <span class="pill bad">${list.length}</span></h3><button class="btn sm" data-remind="${k}"${list.length ? "" : " disabled"}>Sao chép tin nhắc ${k}</button></div>
+    <p class="muted small" style="margin:4px 0 8px">PG kênh ${k} chưa nộp bài trong 2 ngày gần nhất</p>
+    <div class="list">${list.length ? list.slice(0, 12).map(p => `<div><span class="grow ellip"><b>${esc(p.name)}</b> <span class="muted">· ${esc(p.shop)}</span></span><span class="pill ${st[p.key].last ? "warn" : "bad"}">${st[p.key].last ? "Lần cuối " + dmy(st[p.key].last) : "Chưa nộp"}</span></div>`).join("") + (list.length > 12 ? `<div class="muted small">và ${list.length - 12} PG khác (có trong tin nhắn sao chép)</div>` : "") : `<div class="empty">Cả kênh ${k} đều đã nộp bài gần đây.</div>`}</div></div>`;
+}
 function bindGoto() { document.querySelectorAll("[data-goto]").forEach(b => b.onclick = () => { tab = b.dataset.goto; store("pgkv_tab_a", tab); render(); window.scrollTo(0, 0); }); }
 
 /* Top kênh IND / KA theo lượt xem */
