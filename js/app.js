@@ -72,7 +72,10 @@ function tagsFor(d) { return [brandTag(), "#N" + pad(d)].filter(Boolean).join(" 
 function detectPlatform(link) { return /facebook\.com|fb\.watch|fb\.com/i.test(link) ? "facebook" : /tiktok\.com/i.test(link) ? "tiktok" : null; }
 
 function scriptCopyText(s) {
-  return `📌 KỊCH BẢN NGÀY ${s.d}/30: ${s.t}\nĐịnh dạng: ${s.f}\nMở đầu: ${s.h}\nNội dung:\n${s.b.map((x, i) => `${i + 1}. ${x}`).join("\n")}\nKêu gọi: ${s.c}\nGợi ý quay: ${s.g}\n\nHashtag BẮT BUỘC: ${tagsFor(s.d)}\nHashtag gợi ý: ${TAGS}\n➡️ Đăng xong vào web nộp link trước 21h.`;
+  return `📌 KỊCH BẢN NGÀY ${s.d}/30: ${s.t}\nĐịnh dạng: ${s.f}${s.obj ? `\nMục tiêu: ${s.obj}` : ""}\nMở đầu: ${s.h}\nNội dung:\n${s.b.map((x, i) => `${i + 1}. ${x}`).join("\n")}\nKêu gọi: ${s.c}\nGợi ý quay: ${s.g}${s.cap ? `\n\nCaption mẫu:\n${s.cap}` : ""}${s.ck?.length ? `\n\n✅ Kiểm tra trước khi đăng:\n${s.ck.map(x => `- ${x}`).join("\n")}` : ""}\n\nHashtag BẮT BUỘC: ${tagsFor(s.d)}\nHashtag gợi ý: ${s.tags || TAGS}\n➡️ Đăng xong vào web nộp link trước 21h.`;
+}
+function scriptExtras(s) {
+  return `${s.cap ? `<details class="more"><summary>Caption mẫu</summary><p class="cap">${esc(s.cap)}</p></details>` : ""}${s.ck?.length ? `<details class="more"><summary>Kiểm tra trước khi đăng (${s.ck.length})</summary><ul>${s.ck.map(x => `<li>${esc(x)}</li>`).join("")}</ul></details>` : ""}`;
 }
 function copyText(txt, okMsg) {
   const fallback = () => { const ta = document.createElement("textarea"); ta.value = txt; document.body.appendChild(ta); ta.select(); try { document.execCommand("copy"); toast(okMsg); } catch (e) { toast("Không sao chép được, hãy bôi đen để copy"); } ta.remove(); };
@@ -82,13 +85,14 @@ function copyText(txt, okMsg) {
 function scriptCard(s, cd, withCopy = true) {
   return `<article class="script${cd === s.d ? " now" : ""}">
     <div class="spread"><span class="dnum">NGÀY ${pad(s.d)}${cd === s.d ? " · HÔM NAY" : ""}</span><span class="pill ${s.f.startsWith("Livestream") ? "warn" : "ind"}">${esc(s.f)}</span></div>
-    <h4>${esc(s.t)}</h4>
-    <dl><dt>Mở đầu</dt><dd class="hook">${esc(s.h)}</dd><dt>Nội dung</dt><dd><ol>${s.b.map(x => `<li>${esc(x)}</li>`).join("")}</ol></dd><dt>Kêu gọi</dt><dd>${esc(s.c)}</dd><dt>Gợi ý</dt><dd>${esc(s.g)}</dd><dt>Hashtag</dt><dd class="tags"><b>${esc(tagsFor(s.d))}</b> ${esc(TAGS)}</dd></dl>
+    <h4>${esc(s.t)}</h4>${s.line ? `<span class="muted small">${esc(s.line)}</span>` : ""}
+    <dl>${s.obj ? `<dt>Mục tiêu</dt><dd>${esc(s.obj)}</dd>` : ""}<dt>Mở đầu</dt><dd class="hook">${esc(s.h)}</dd><dt>Nội dung</dt><dd><ol>${s.b.map(x => `<li>${esc(x)}</li>`).join("")}</ol></dd><dt>Kêu gọi</dt><dd>${esc(s.c)}</dd><dt>Gợi ý</dt><dd>${esc(s.g)}</dd><dt>Hashtag</dt><dd class="tags"><b>${esc(tagsFor(s.d))}</b> ${esc(s.tags || TAGS)}</dd></dl>
+    ${scriptExtras(s)}
     ${withCopy ? `<div><button class="btn sm" data-copy="${s.d}">Sao chép kịch bản</button></div>` : ""}</article>`;
 }
 function scriptsView() {
   const cd = curDay();
-  return `<section class="view"><div><h2>Kịch bản nội dung 30 ngày</h2><p class="muted" style="margin:2px 0 0">Thay phần trong [ngoặc vuông] bằng thông tin thật của shop. Mọi bài phải có hashtag bắt buộc.</p></div>
+  return `<section class="view"><div><h2>Kịch bản nội dung 30 ngày</h2><p class="muted" style="margin:2px 0 0">30 bài theo lộ trình OPPO Shop-in-Shop. Thay phần trong [ngoặc vuông] và dấu … bằng thông tin thật của shop. Mọi bài phải có hashtag bắt buộc.</p></div>
     ${WEEKS.map(w => `<div class="view" style="gap:10px"><div class="weekhead"><span class="eyebrow">Giai đoạn ${w.n} · Ngày ${w.days[0]}–${w.days[1]}</span><h3>${esc(w.title)}</h3><span class="muted small">${esc(w.goal)}</span></div>
     <div class="scripts">${S.filter(s => s.d >= w.days[0] && s.d <= w.days[1]).map(s => scriptCard(s, cd)).join("")}</div></div>`).join("")}</section>`;
 }
@@ -98,7 +102,8 @@ function todayCard(extra = "") {
   const cd = curDay(), s = S[curDayClamped() - 1], live = cd != null && cd >= 1 && cd <= 30;
   return `<div class="panel today-card"><div class="spread"><div><span class="eyebrow">${live ? "Kịch bản hôm nay" : "Kịch bản"} · Ngày ${s.d}/30</span><h2 style="margin-top:4px">${esc(s.t)}</h2></div><button class="btn" data-copy="${s.d}">Sao chép kịch bản</button></div>
     <div class="grid2" style="margin-top:12px"><div><p style="margin:0 0 6px" class="hook">Mở đầu: ${esc(s.h)}</p><ol>${s.b.map(x => `<li>${esc(x)}</li>`).join("")}</ol></div>
-    <div style="display:flex;flex-direction:column;gap:6px;font-size:13px"><div><span class="eyebrow">Định dạng</span><div>${esc(s.f)}</div></div><div><span class="eyebrow">Kêu gọi</span><div>${esc(s.c)}</div></div><div><span class="eyebrow">Gợi ý quay</span><div>${esc(s.g)}</div></div><div><span class="eyebrow">Hashtag bắt buộc</span><div class="tags" style="font-size:13px;color:var(--fg)"><b>${esc(tagsFor(s.d))}</b></div></div></div></div>${extra}</div>`;
+    <div style="display:flex;flex-direction:column;gap:6px;font-size:13px"><div><span class="eyebrow">Định dạng</span><div>${esc(s.f)}</div></div><div><span class="eyebrow">Kêu gọi</span><div>${esc(s.c)}</div></div><div><span class="eyebrow">Gợi ý quay</span><div>${esc(s.g)}</div></div><div><span class="eyebrow">Hashtag bắt buộc</span><div class="tags" style="font-size:13px;color:var(--fg)"><b>${esc(tagsFor(s.d))}</b></div></div><div><span class="eyebrow">Hashtag gợi ý</span><div class="tags">${esc(s.tags || TAGS)}</div></div></div></div>
+    <div style="margin-top:10px">${scriptExtras(s)}</div>${extra}</div>`;
 }
 
 /* ===== Xác thực ===== */
