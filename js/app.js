@@ -154,7 +154,8 @@ async function enter() {
   const tabs = me.is_admin ? ADMIN_TABS : PG_TABS;
   const saved = load("pgkv_tab_" + (me.is_admin ? "a" : "p"));
   tab = tabs.some(t => t[0] === saved) ? saved : tabs[0][0];
-  $("tabs").innerHTML = tabs.map(t => `<button role="tab" data-tab="${t[0]}">${t[1]}</button>`).join("");
+  $("tabs").innerHTML = tabs.map((t, i) => (t[2] && t[2] !== (tabs[i - 1] || [])[2] ? `<span class="nav-group">${t[2]}</span>` : "") +
+    `<button role="tab" data-tab="${t[0]}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[t[0]] || ""}</svg><span>${t[1]}</span></button>`).join("");
   $("tabs").querySelectorAll("button").forEach(b => b.onclick = () => { tab = b.dataset.tab; store("pgkv_tab_" + (me.is_admin ? "a" : "p"), tab); render(); window.scrollTo(0, 0); });
   render();
 }
@@ -163,8 +164,20 @@ async function reload(msg) {
 }
 
 /* ===== Render chung ===== */
-const PG_TABS = [["home", "Hôm nay"], ["mine", "Bài của tôi"], ["scripts", "Kịch bản 30 ngày"], ["account", "Tài khoản"]];
-const ADMIN_TABS = [["overview", "Tổng quan"], ["top", "Top kênh"], ["review", "Duyệt bài"], ["team", "Đội ngũ"], ["scripts", "Kịch bản"], ["settings", "Cài đặt"]];
+// [mã tab, tên, nhóm hiển thị trên thanh menu]
+const PG_TABS = [["home", "Hôm nay"], ["mine", "Bài của tôi"], ["scripts", "Kịch bản 30 ngày", "Nội dung"], ["account", "Tài khoản", "Cá nhân"]];
+const ADMIN_TABS = [["overview", "Tổng quan"], ["top", "Top kênh"], ["review", "Duyệt bài", "Vận hành"], ["team", "Đội ngũ", "Vận hành"], ["scripts", "Kịch bản", "Nội dung"], ["settings", "Cài đặt", "Hệ thống"]];
+const ICONS = {
+  home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M10 21v-6h4v6"/>',
+  overview: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+  top: '<path d="M8 21h8M12 17v4"/><path d="M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4"/>',
+  review: '<path d="M9 11l2 2 4-4"/><rect x="4" y="3" width="16" height="18" rx="2"/>',
+  mine: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="m10 9 5 3-5 3z"/>',
+  team: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6.5 6.5 0 0 1 3.5 6"/>',
+  scripts: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+  account: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>'
+};
 function render() {
   $("dayChip").textContent = dayChipText();
   $("tabs").querySelectorAll("button").forEach(b => b.setAttribute("aria-selected", b.dataset.tab === tab));

@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#0f7a4d">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Lexend:wght@500;600;700&family=JetBrains+Mono:wght@500&display=swap">
-<link rel="stylesheet" href="css/style.css?v=202612211630">
+<link rel="stylesheet" href="css/style.css?v=202612211700">
 </head>
 <body>
 
@@ -40,26 +40,29 @@
 </div>
 
 <!-- KHUNG CHÍNH SAU ĐĂNG NHẬP -->
-<div id="appView" hidden>
-  <header class="top">
-    <div class="wrap">
-      <div class="bar">
-        <div class="brand"><div class="mark">PG</div><div class="grow"><h1 id="hName">–</h1><small id="hSub">–</small></div></div>
-        <span class="daychip" id="dayChip">–</span>
-        <button class="btn sm" id="logoutBtn">Đăng xuất</button>
-      </div>
-    </div>
-  </header>
-  <div class="layout wrap">
-    <main id="main"></main>
+<div id="appView" class="shell" hidden>
+  <aside class="side">
+    <div class="side-brand"><div class="mark">PG</div><div><b>Truyền Thông PG</b><small>IND · KA · 30 ngày</small></div></div>
     <nav class="tabs" role="tablist" aria-orientation="vertical" id="tabs"></nav>
+  </aside>
+  <div class="content">
+    <header class="top">
+      <div class="wrap">
+        <div class="bar">
+          <div class="brand"><div class="grow"><h1 id="hName">–</h1><small id="hSub">–</small></div></div>
+          <span class="daychip" id="dayChip">–</span>
+          <button class="btn sm" id="logoutBtn">Đăng xuất</button>
+        </div>
+      </div>
+    </header>
+    <main class="wrap" id="main"></main>
   </div>
 </div>
 
 <div class="toast" id="toast" hidden></div>
 
-<script src="js/config.js?v=202612211630"></script>
-<script src="js/scripts.js?v=202612211630"></script>
-<script src="js/app.js?v=202612211630"></script>
+<script src="js/config.js?v=202612211700"></script>
+<script src="js/scripts.js?v=202612211700"></script>
+<script src="js/app.js?v=202612211700"></script>
 </body>
 </html>
