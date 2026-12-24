@@ -281,7 +281,7 @@ const empName = () => Object.fromEntries(adm.employees.map(e => [e.key, e]));
 
 /* Gộp theo kênh TikTok: nhiều PG chung 1 kênh tính là 1 kênh; video nộp trùng (cùng link, hoặc nằm trong DUP_POST_IDS) chỉ tính 1 lần.
    DUP_POST_IDS: id bài nộp lại một video đã có (link rút gọn khác nhau nhưng mở ra cùng video), xác minh khi cập nhật lượt xem 21/12/2026. */
-const DUP_POST_IDS = new Set([75, 76, 77, 145, 158, 165, 182, 256, 259, 286, 287, 288, 292, 379, 380, 391, 392, 393, 394, 395]);
+const DUP_POST_IDS = new Set([75, 76, 77, 145, 158, 165, 182, 256, 259, 286, 287, 288, 292, 379, 380, 391, 392, 393, 394, 395, 434, 435, 439, 442]);
 const normType = t => String(t || "").trim().toUpperCase() === "KA" ? "KA" : "IND";
 function channelKey(e) { const m = String(e.tiktok || "").match(/@([\w.]+)/); return m ? "@" + m[1].toLowerCase() : "n:" + String(e.channel || e.shop || e.key).trim().toLowerCase(); }
 function channelStats() {
